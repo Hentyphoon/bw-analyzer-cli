@@ -4,9 +4,9 @@ Read this first each session. Update it whenever a step finishes.
 
 ## Current state
 
-- **Current milestone:** M3 Store and ingest, in progress
+- **Current milestone:** M3 Store and ingest, awaiting owner review
 - **Last updated:** 2026-10-13
-- **Next step:** run the database-backed checks: the integration tests, ingesting the sample directory twice, and a Ctrl-C mid-run. They need a Postgres connection string (no Docker on the owner's machine; a native PostgreSQL 18 service is running but needs credentials) or a CI run.
+- **Next step:** owner reviews M3, and a push so CI runs the race detector over the new concurrent code (no C compiler locally). After that, M4 (benchmarks), which needs the large corpus. Don't start M4 unprompted.
 
 ## Owner prerequisites
 
@@ -26,7 +26,7 @@ Status is one of: not started, in progress, awaiting review, done.
 | M0 Scaffold | done | `4191db8`. Module layout, flag-based subcommand dispatch with stubs, Makefile, Postgres 16 compose, GitHub Actions CI (build, vet, golangci-lint, `go test -race`). Module renamed in `5df7203`. |
 | M1 Parse | done | `16a4a04`, `345eb0c`. Domain types, frame helpers, content hash, 1v1 filter, screp adapter, `bwa parse <file> [--json]`, golden test. Findings for all nine unconfirmed library items are in `docs/architecture.md`. Two remain open with safe fallbacks (Random race, and observers in non-melee games). |
 | M2 Analyze | done | `271d27a`, `4caa697`, `485eb7b`, plus docs, the worker queue model, the 8 MB size cap in `bwa parse`, and review fixes. CI passed on `8ecf9a2` (build, vet, golangci-lint, `go test -race`), with the replay-dependent tests skipped there because `testdata/` is not committed. APM, EAPM, redundancy, per-minute curves, de-noised build orders with per-race allowlists, worker estimate, matchup, and `Analyze` for one replay. `bwa parse` prints APM, EAPM, redundancy, and build orders (`--minutes`, default 5). Tests cover the section 12 edge cases; computed APM, EAPM, and redundancy agree with screp on all 11 samples. |
-| M3 Store and ingest | in progress | `4d33280` store (embedded migration `0001_init`, up-only migrator, `Save` with `rows` and `copy` modes, `LoadReplay`, `Counts`), `612d9b1` pipeline (producer, bounded channel, errgroup workers, dedup, failure isolation, cancellation, stage timing), `a8cdaf7` `bwa migrate` and `bwa ingest`. Unit tests with a fake store pass locally, including cancellation mid-batch; the Postgres-backed tests skip locally and have not run yet. |
+| M3 Store and ingest | in progress | `4d33280` store (embedded migration `0001_init`, up-only migrator, `Save` with `rows` and `copy` modes, `LoadReplay`, `Counts`), `612d9b1` pipeline (producer, bounded channel, errgroup workers, dedup, failure isolation, cancellation, stage timing), `a8cdaf7` `bwa migrate` and `bwa ingest`. Done-when checks, run locally on 2026-10-13 against a native PostgreSQL 18 (no Docker on this machine): all tests pass with `TEST_DATABASE_URL` set, none skipped; `bwa ingest testdata/replays` twice gives the same row counts (11 replays: 10 ok, 1 skipped; 20 players, 8,309 build events, 588 APM minutes; the second run reports 11 duplicates and writes nothing); a Ctrl-Break (Windows' Ctrl-C equivalent for a background process) 1.5 s into a 660-file run printed the interrupted summary, exited 0, and left only complete replays. Not yet run: the race detector, which needs CI. |
 | M4 Benchmarks | not started | |
 | M5 Classifier | not started | |
 | M6 API | not started | |
