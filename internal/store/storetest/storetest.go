@@ -70,6 +70,13 @@ func OpenURL(t testing.TB, maxConns int32) (*store.Store, string) {
 	return s, u.String()
 }
 
+// RequireDB skips the test unless TEST_DATABASE_URL is set. Use it at the
+// top of a test that only opens stores inside subtests.
+func RequireDB(t testing.TB) {
+	t.Helper()
+	lookupEnv(t)
+}
+
 func lookupEnv(t testing.TB) string {
 	t.Helper()
 	v := strings.TrimSpace(os.Getenv(EnvVar))
