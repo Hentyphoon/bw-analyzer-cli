@@ -13,6 +13,7 @@ Read this first each session. Update it whenever a step finishes.
 The owner ticks these. Stop and ask if one is needed and still unticked.
 
 - [x] 5 to 10 sample 1v1 replays in `testdata/replays/`, all three races, at least one pre-1.18 and one Remastered (needed for M1). 10 owner replays from TL.net plus screp's public sample, all local only; see `docs/architecture.md`.
+- [x] Local Postgres for integration tests: role `bwa` (password `bwa`) owning databases `bwa` and `bwa_test` on the native PostgreSQL 18 service (needed for M3).
 - [ ] Large benchmark corpus available locally, target 10,000 replays (needed for M4)
 - [ ] Label set in `PLAN.md` section 8 reviewed (needed for M5)
 - [ ] `labels.csv` with about 100 hand-labeled replays (needed for M5)

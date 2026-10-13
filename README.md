@@ -5,7 +5,7 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M3 (store and ingest) in progress. `bwa parse`, `bwa
+Status: milestone M3 (store and ingest) done, awaiting review. `bwa parse`, `bwa
 migrate`, and `bwa ingest` work; `eval` and `serve` are stubs until their
 milestones land.
 
@@ -128,8 +128,12 @@ make db-up        # start Postgres 16 via docker compose
 Configuration: `DATABASE_URL` (defaults to the compose database in the
 Makefile); everything else is a flag.
 
+Without Docker, a native PostgreSQL 16 or newer works too: create a `bwa`
+role owning a `bwa` and a `bwa_test` database.
+
 Store, pipeline, and CLI integration tests run against Postgres when
-`TEST_DATABASE_URL` is set and skip otherwise. Each test creates and drops
+`TEST_DATABASE_URL` is set and skip otherwise
+(`postgres://bwa:bwa@localhost:5432/bwa_test?sslmode=disable` locally). Each test creates and drops
 its own schema, so the database can be shared. CI sets it to a Postgres 16
 service.
 
