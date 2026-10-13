@@ -5,9 +5,9 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M2 (analyze) done. `bwa parse` prints a replay's summary,
-APM, EAPM, redundancy, and build orders. The other commands are stubs until
-their milestones land.
+Status: milestone M3 (store and ingest) in progress. `bwa parse`, `bwa
+migrate`, and `bwa ingest` work; `eval` and `serve` are stubs until their
+milestones land.
 
 ## Usage
 
@@ -42,6 +42,42 @@ analyzed; observers don't count, and a player who never ordered a structure
 is treated as one. A player who picked Random is listed under the race they
 played. Anything else is reported with the reason it was skipped. Files
 over 8 MB are refused; real replays are a few hundred kilobytes.
+
+### Storing replays
+
+```sh
+export DATABASE_URL=postgres://bwa:bwa@localhost:5432/bwa?sslmode=disable
+bwa migrate                      # create or update the schema
+bwa ingest <dir> [--workers N] [--write-mode copy|rows] [--timeout 30s] [--force]
+```
+
+`ingest` walks `<dir>` (including subdirectories) for `.rep` files and stores
+each one once, keyed by the sha256 of its bytes: running it again skips files
+already stored, and `--force` replaces them. Files that fail to parse, or
+are skipped by the 1v1 filter, are stored with a reason so they are not
+retried. Ctrl-C stops it cleanly: each worker finishes the replay it holds.
+It ends with a summary (layout only; real figures are in
+[docs/benchmarks.md](docs/benchmarks.md) once measured):
+
+```
+Ingest summary
+  files seen    <n>
+  ok            <n>
+  failed        <n>
+  skipped       <n>
+  duplicates    <n>
+  wall time     <duration>
+  replays/sec   <rate>  (ok + failed + skipped, <n> workers, copy writes)
+  stage time, summed across workers:
+    parse       <duration>
+    analyze     <duration>
+    persist     <duration>
+```
+
+`--workers` defaults to the number of CPUs. `--write-mode rows` writes one
+row per statement and exists to reproduce the unoptimized baseline;
+the default, `copy`, streams build orders and APM curves with Postgres
+`COPY`.
 
 ## Metrics
 
@@ -91,6 +127,11 @@ make db-up        # start Postgres 16 via docker compose
 
 Configuration: `DATABASE_URL` (defaults to the compose database in the
 Makefile); everything else is a flag.
+
+Store, pipeline, and CLI integration tests run against Postgres when
+`TEST_DATABASE_URL` is set and skip otherwise. Each test creates and drops
+its own schema, so the database can be shared. CI sets it to a Postgres 16
+service.
 
 ### Sample replays
 

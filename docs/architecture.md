@@ -129,6 +129,78 @@ low. Openings are decided before that. An order the player could not afford
 still enters the modeled queue; the exact opening counts above suggest this
 rarely matters early on.
 
+## Storage (`internal/store`)
+
+The schema is PLAN.md section 9, in `migrations/0001_init.sql`. It is
+embedded in the binary by the `migrations` package and applied by
+`Store.Migrate`: one transaction, under a Postgres advisory lock, recording
+each applied file in `schema_migrations`. DDL in Postgres is transactional,
+so a failed migration leaves nothing half-applied.
+
+`Store.Save` writes one replay in one transaction: the `replays` row, its
+two `players` rows, then each player's build events and APM minutes. The
+event tables hold most of the rows, so they are where the two write modes
+differ: `rows` sends one `INSERT` per row, `copy` streams them with
+`COPY` (`pgx.CopyFrom`). Failed and skipped files get a `replays` row with
+a reason and no players, so they are recognized by hash and not retried.
+
+Duplicates are settled in two places. The pipeline looks the hash up
+before parsing, so a re-run costs one indexed lookup per file. If two
+workers race on identical bytes, the unique constraint on `content_hash`
+lets one insert win (`ON CONFLICT DO NOTHING`) and the other gets
+`ErrDuplicate`. With `--force`, `Save` deletes the old replay in the same
+transaction and its rows cascade away.
+
+## Ingest pipeline (`internal/pipeline`)
+
+```
+walk dir --> channel (cap 2 x workers) --> N workers --> Postgres
+```
+
+**Why a bounded pool.** One goroutine per file would hold every replay in
+memory at once and open as many database transactions as there are files.
+A fixed number of workers bounds both. The default is `runtime.NumCPU()`,
+since parsing and analysis are CPU work. Workers also wait on database
+round trips, so more workers than cores might help; M4's worker-scaling
+runs will measure it rather than assume it. The connection pool has one connection per worker, because each
+worker holds at most one at a time.
+
+**Backpressure.** The producer walks the directory and sends paths into a
+channel with room for 2 x workers. When the workers fall behind, the
+channel fills and the producer blocks on its next send. The walk never runs
+far ahead of the work, so memory stays flat for a directory of any size.
+
+**Failure isolation.** Each file goes through: read (refusing over 8 MB),
+hash, dedup lookup, parse, 1v1 filter, analyze, save. Parse and analyze run
+under `recover()`, so a panic in the library or in our code becomes a failed
+row, as does any parse error. A worker returns an error only for database
+trouble, which is fatal: the errgroup cancels its context, the producer and
+other workers stop, and `bwa ingest` exits non-zero after printing the
+summary.
+
+**Shutdown, step by step.** Ctrl-C or SIGTERM cancels the root context
+(`signal.NotifyContext`).
+
+1. The producer's blocked send sees the cancellation and returns.
+2. Each worker finishes the replay in hand. Parsing cannot be interrupted,
+   so cancellation takes effect between files: a worker checks the context
+   before taking the next path.
+3. The replay in hand is saved on a context made with
+   `context.WithoutCancel` plus the `--timeout` deadline, so a write under
+   way is not torn down half-done but cannot hang forever either.
+4. The errgroup's `Wait` returns, and `bwa ingest` prints the summary marked
+   interrupted and exits 0. PLAN.md reserves non-zero exits for fatal
+   errors.
+
+A unit test cancels a run while a worker is inside `Parse` and checks that
+exactly that replay is saved, with a live context, and nothing after it.
+
+**Stage timing.** Workers add the time spent in parse, analyze, and persist
+to atomic counters. Atomics, not a mutex, because every worker updates them
+on every replay and they are independent of each other. The totals are
+summed across workers, so with N workers they can reach N times the wall
+time.
+
 ## Replay data findings
 
 Checked against screp v1.13.4. Each finding says where it comes from:
