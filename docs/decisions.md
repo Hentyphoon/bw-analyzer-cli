@@ -74,3 +74,5 @@ Append new decisions here: milestone, decision, reason.
 - M6: pagination is keyset on the replay ID, fetching `limit + 1` rows to know whether a next page exists. The cursor is the plain ID: nothing about it is secret, and an opaque encoding would be one more thing to explain.
 - M6: `/stats/matchups` always lists PvT, PvZ, and TvZ, with zero games and `null` win rates when empty, so clients need no special case for a missing matchup.
 - M6: `bwa serve` sizes the pool at the upload limit plus NumCPU: each upload holds at most one connection, and reads are short.
+- M7: the runtime image is `distroless/static:nonroot`: the binary is static, so it needs no C library or shell, and it runs as a non-root user. Migrations run as a one-shot compose service that the app waits on (`service_completed_successfully`), so the app never starts against a missing schema.
+- M7: the smoke test uploads screp's public sample from the Go module cache instead of a committed file, keeping the rule that nothing under `testdata/` is committed while still testing a real replay end to end.
