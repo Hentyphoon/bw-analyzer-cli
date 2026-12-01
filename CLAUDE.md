@@ -31,6 +31,7 @@ The Makefile is created in M0. Keep this list in sync with it.
 - `make db-up`: start Postgres with docker compose
 - `make migrate`: apply migrations
 - `make bench CORPUS=<dir>`: run the ingest benchmark matrix
+- `make smoke`: build the Docker image, start the compose stack, upload a real replay, and query it (needs Docker; CI runs it)
 - Single test: `go test -race -run TestName ./internal/analyze/`
 - Golden files: `go test ./internal/parser/ -update`, only when an output change is intended. Review the diff before committing.
 

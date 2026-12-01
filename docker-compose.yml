@@ -1,3 +1,7 @@
+# docker compose up --build   starts Postgres, applies migrations, then serves
+#                             the API on http://localhost:8080
+# make db-up                  starts only Postgres, for local development
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,6 +18,32 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
+
+  # Runs once and exits: the app starts only after the schema exists.
+  migrate:
+    build: .
+    image: bwa:latest
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://bwa:bwa@postgres:5432/bwa?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    # Same image as migrate; the second build is served from the layer cache.
+    build: .
+    image: bwa:latest
+    command: ["serve", "--addr", ":8080"]
+    environment:
+      DATABASE_URL: postgres://bwa:bwa@postgres:5432/bwa?sslmode=disable
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # SIGTERM starts the graceful shutdown; give it the server's 10 s plus margin.
+    stop_grace_period: 15s
 
 volumes:
   pgdata:

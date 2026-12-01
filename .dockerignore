@@ -1,0 +1,10 @@
+# Keep the build context to what the Go build needs.
+.git
+.github
+bin
+testdata
+docs
+*.prof
+*.out
+*.test
+bench-results.md

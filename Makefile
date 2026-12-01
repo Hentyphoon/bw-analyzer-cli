@@ -8,7 +8,7 @@ RACE         ?= -race
 
 export DATABASE_URL
 
-.PHONY: build test vet lint db-up db-down migrate bench clean
+.PHONY: build test vet lint db-up db-down migrate bench smoke clean
 
 build:
 	go build -o $(BIN) ./cmd/bwa
@@ -38,6 +38,11 @@ migrate: build
 bench: build
 	@test -n "$(CORPUS)" || { echo "usage: make bench CORPUS=<dir>" >&2; exit 2; }
 	$(BIN) bench $(CORPUS) --confirm-truncate | tee bench-results.md
+
+# Builds and starts the compose stack, uploads a real replay, queries it,
+# and tears the stack down. Needs Docker, Go, and curl.
+smoke:
+	sh scripts/smoke.sh
 
 clean:
 	rm -rf bin
