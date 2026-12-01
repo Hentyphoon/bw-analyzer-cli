@@ -31,10 +31,13 @@ db-down:
 migrate: build
 	$(BIN) migrate
 
-# Implemented in milestone M4.
-bench:
-	@echo "make bench: not implemented until milestone M4" >&2
-	@exit 1
+# Runs the ingest benchmark matrix over CORPUS and writes the Markdown
+# report to bench-results.md (git-ignored) as well as the terminal.
+# WARNING: every run empties the tables in DATABASE_URL first. Point
+# DATABASE_URL at a database used only for benchmarks.
+bench: build
+	@test -n "$(CORPUS)" || { echo "usage: make bench CORPUS=<dir>" >&2; exit 2; }
+	$(BIN) bench $(CORPUS) --confirm-truncate | tee bench-results.md
 
 clean:
 	rm -rf bin

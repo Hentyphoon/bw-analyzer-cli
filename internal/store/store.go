@@ -51,3 +51,25 @@ func (s *Store) Ping(ctx context.Context) error {
 func (s *Store) MaxConns() int32 {
 	return s.pool.Config().MaxConns
 }
+
+// ServerVersion returns the Postgres server version, such as "17.12".
+// Benchmarks record it beside their results.
+func (s *Store) ServerVersion(ctx context.Context) (string, error) {
+	var v string
+	if err := s.pool.QueryRow(ctx, "SHOW server_version").Scan(&v); err != nil {
+		return "", fmt.Errorf("reading server version: %w", err)
+	}
+	return v, nil
+}
+
+// Truncate deletes every stored replay and resets the ID sequences, keeping
+// the schema and the record of applied migrations. Benchmarks call it
+// before each run so every run starts from the same empty tables.
+func (s *Store) Truncate(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx,
+		"TRUNCATE replays, players, build_events, apm_minutes RESTART IDENTITY")
+	if err != nil {
+		return fmt.Errorf("truncating tables: %w", err)
+	}
+	return nil
+}
