@@ -232,6 +232,49 @@ on every replay and they are independent of each other. The totals are
 summed across workers, so with N workers they can reach N times the wall
 time.
 
+## HTTP API (`internal/api`)
+
+`bwa serve` runs the routes in `server.go` on the standard library's
+`http.ServeMux`, using Go 1.22 method and wildcard patterns
+(`GET /replays/{id}`). Handlers depend on two small interfaces, `Store`
+for reads and `Ingester` for uploads, which `*store.Store` and
+`*pipeline.Ingester` satisfy; the validation tests use fakes and the
+integration tests the real database.
+
+**Uploads** go through `Ingester.IngestBytes`, the same per-replay steps as
+`bwa ingest`, so a replay is stored the same way whichever path it came
+in. The handler runs in the request's own goroutine (net/http starts one
+per request); there is no job queue. A buffered channel with one slot per
+allowed upload is the semaphore: a handler takes a slot with a
+non-blocking send, and when none is free it answers 429 at once instead of
+queueing the client. The request body is capped with
+`http.MaxBytesReader` at 8 MB plus room for the form.
+
+**Middleware.** Request logging wraps panic recovery, so a recovered panic
+is logged with its 500. Recovery answers with a JSON error rather than
+letting net/http drop the connection.
+
+**Pagination** is keyset, not offset: `cursor` is the smallest replay ID
+on the previous page and the next query asks for `id < cursor`. A deep
+page costs the same index scan as the first, and new ingests cannot shift
+the pages a client is walking. The handler asks for `limit + 1` rows; if
+the extra one arrives, there is a next page.
+
+**Statistics.** Matchup stats count each game once, from the player whose
+race sorts first (`race < opponent_race`), so no self-join is needed; the
+second race's wins are the decided games the first race did not win.
+`opponent_race` on `players` is what makes the scouting report a single
+indexed query: `lower(name) = lower($1) AND opponent_race = $2`, grouped
+by opening.
+
+**Graceful shutdown.** `api.Serve` runs two goroutines in an errgroup: one
+calls `http.Server.Serve`, the other waits for the context (cancelled on
+SIGINT or SIGTERM) and calls `Shutdown` with a fresh 10-second deadline.
+`Shutdown` stops accepting connections and waits for requests in flight.
+If serving fails first, the errgroup's context wakes the second goroutine,
+so neither leaks. The server also sets read-header, read, write, and idle
+timeouts so a stalled client cannot hold a connection forever.
+
 ## Replay data findings
 
 Checked against screp v1.13.4. Each finding says where it comes from:

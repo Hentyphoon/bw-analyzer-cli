@@ -69,3 +69,8 @@ Append new decisions here: milestone, decision, reason.
 - M5: the plan's rules are coded literally, in its order, with "A before B" true when B never happened. Rule-order cases that look wrong on the samples (Nexus before Forge; Gateway, Nexus, Core) are left as written and raised with the owner, because changing a definition is a label-set decision.
 - M5: a proxy cannon counts for Cannon Rush only before 4:00 (provisional). Without a limit, later cannons at expansions turned 3 of 7 Protoss Forge FE samples into Cannon Rush.
 - M5: the held-out split for classifier accuracy is by file-name hash (30%), not random, so it is reproducible without a seed and both players of a game land on the same side.
+- M6: handlers depend on two small interfaces (`api.Store`, `api.Ingester`) rather than the concrete types, so validation and status-code tests run without a database. The integration tests use the real store.
+- M6: the upload semaphore is a buffered channel taken with a non-blocking send: a full channel is an immediate 429 rather than a queue (the plan's "synchronous behind a semaphore" decision).
+- M6: pagination is keyset on the replay ID, fetching `limit + 1` rows to know whether a next page exists. The cursor is the plain ID: nothing about it is secret, and an opaque encoding would be one more thing to explain.
+- M6: `/stats/matchups` always lists PvT, PvZ, and TvZ, with zero games and `null` win rates when empty, so clients need no special case for a missing matchup.
+- M6: `bwa serve` sizes the pool at the upload limit plus NumCPU: each upload holds at most one connection, and reads are short.

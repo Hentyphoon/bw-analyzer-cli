@@ -5,10 +5,10 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M5 (opening classifier) built. The benchmark results (M4)
-wait on a large replay corpus and the classifier's accuracy (M5) on hand
-labels. `bwa parse`, `bwa migrate`, `bwa ingest`, `bwa bench`, and `bwa
-eval` work; `serve` is a stub until M6.
+Status: milestone M6 (REST API) built. The benchmark results (M4) wait on
+a large replay corpus and the classifier's accuracy (M5) on hand labels.
+Every command works: `parse`, `ingest`, `eval`, `serve`, `migrate`, and
+`bench`.
 
 ## Usage
 
@@ -98,6 +98,47 @@ and prints a Markdown report shaped like
 refuses to run without `--confirm-truncate`.
 
 Micro-benchmarks: `go test -run '^$' -bench . -benchmem ./internal/analyze/ ./internal/parser/`.
+
+## REST API
+
+```sh
+bwa serve [--addr :8080] [--max-upload-concurrency 4] [--timeout 30s]
+```
+
+| Method and path | What it returns |
+|---|---|
+| `GET /healthz` | `{"status":"ok"}`, or 503 when the database does not answer |
+| `POST /replays` | Upload one replay as multipart field `file`. 201 with the new ID, 200 with the existing ID for a file already stored, 422 if it is not a readable 1v1 replay, 413 over 8 MB, 429 when `--max-upload-concurrency` uploads are already running |
+| `GET /replays` | Analyzed replays, newest first. Filters `matchup`, `map`, `player`; `limit` (default 20, max 100) and `cursor` |
+| `GET /replays/{id}` | One replay with both players' APM, EAPM, redundancy, opening, and result |
+| `GET /replays/{id}/build-orders` | Both players' build orders |
+| `GET /replays/{id}/timeline` | Both players' APM and EAPM per minute |
+| `GET /stats/matchups` | Games and each race's win rate in PvT, PvZ, and TvZ |
+| `GET /stats/openings?matchup=TvZ` | How often each opening is played in a matchup, and its win rate |
+| `GET /players/{name}/openings?vs=Z` | Scouting report: a player's openings against a race, most common first |
+
+The scouting question the project exists for, asked about the Zerg in
+screp's public sample replay (real output from 2026-12-01, `bwa serve` after
+`bwa ingest testdata/replays`; one game shows the shape, not a statistic):
+
+```sh
+curl 'localhost:8080/players/%5Bz%5Dhome/openings?vs=T'
+```
+
+```json
+{"player":"[z]home","vs":"T","games":1,"games_with_result":1,"wins":0,"win_rate":0,
+ "openings":[{"race":"Z","opening":"12 Hatch","share":1,"games":1,"games_with_result":1,"wins":0,"win_rate":0}]}
+```
+
+Conventions: JSON everywhere; errors are `{"error":"message"}` with the
+matching status, and invalid parameters are 400. Player names match
+ignoring letter case. Win rates are wins over games with a known result
+and are `null` when there are none; every response with a win rate also
+reports `games` and `games_with_result`. Lists page by keyset: pass the
+`next_cursor` from one page as `cursor` for the next; it is absent on the
+last page. Uploads run the same steps as `bwa ingest`, so a rejected file
+is still recorded with its reason. On Ctrl-C or SIGTERM the server stops
+accepting connections and gives requests in flight up to 10 seconds.
 
 ## Metrics
 
