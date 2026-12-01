@@ -31,7 +31,7 @@ var commands = []command{
 	{"parse", "print one replay's summary and build orders", runParse},
 	{"ingest", "concurrently ingest a directory of replays into Postgres", runIngest},
 	{"eval", "score the opening classifier against hand labels", runEval},
-	{"serve", "serve the REST API", notImplemented("serve")},
+	{"serve", "serve the REST API", runServe},
 	{"migrate", "apply database migrations", runMigrate},
 	{"bench", "run the ingest benchmark matrix (deletes stored replays)", runBench},
 }
@@ -70,14 +70,6 @@ func usage(w io.Writer) {
 		printf(w, "  %-8s %s\n", c.name, c.summary)
 	}
 	printf(w, "\nRun 'bwa <command> -h' for the flags of a command.\n")
-}
-
-// notImplemented is a placeholder until the command's milestone lands.
-func notImplemented(name string) func([]string, io.Writer, io.Writer) int {
-	return func(_ []string, _, stderr io.Writer) int {
-		printf(stderr, "bwa %s: not implemented yet\n", name)
-		return exitFatal
-	}
 }
 
 // printf writes to a terminal stream. There is nowhere to report a failed
