@@ -5,9 +5,10 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M3 (store and ingest) done, awaiting review. `bwa parse`, `bwa
-migrate`, and `bwa ingest` work; `eval` and `serve` are stubs until their
-milestones land.
+Status: milestone M4 (benchmarks): the benchmark tooling and profiling flags
+are built; the throughput results wait on a large replay corpus. `bwa
+parse`, `bwa migrate`, `bwa ingest`, and `bwa bench` work; `eval` and
+`serve` are stubs until their milestones land.
 
 ## Usage
 
@@ -49,6 +50,7 @@ over 8 MB are refused; real replays are a few hundred kilobytes.
 export DATABASE_URL=postgres://bwa:bwa@localhost:5432/bwa?sslmode=disable
 bwa migrate                      # create or update the schema
 bwa ingest <dir> [--workers N] [--write-mode copy|rows] [--timeout 30s] [--force]
+                 [--cpuprofile file] [--memprofile file]
 ```
 
 `ingest` walks `<dir>` (including subdirectories) for `.rep` files and stores
@@ -77,7 +79,24 @@ Ingest summary
 `--workers` defaults to the number of CPUs. `--write-mode rows` writes one
 row per statement and exists to reproduce the unoptimized baseline;
 the default, `copy`, streams build orders and APM curves with Postgres
-`COPY`.
+`COPY`. `--cpuprofile` and `--memprofile` write pprof profiles of the run;
+read them with `go tool pprof bin/bwa <file>`.
+
+### Benchmarking
+
+```sh
+make bench CORPUS=<dir>   # runs: bwa bench <dir> --confirm-truncate
+```
+
+`bwa bench` ingests the corpus once per configuration (the `rows`
+baseline with 1 worker, then `copy` with 1, 2, 4, 8, and NumCPU workers)
+and prints a Markdown report shaped like
+[docs/benchmarks.md](docs/benchmarks.md); `make bench` also saves it to
+`bench-results.md`. **Before every run it deletes all stored replays** in
+`DATABASE_URL`, so point it at a database used only for benchmarks. It
+refuses to run without `--confirm-truncate`.
+
+Micro-benchmarks: `go test -run '^$' -bench . -benchmem ./internal/analyze/ ./internal/parser/`.
 
 ## Metrics
 

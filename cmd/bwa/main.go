@@ -33,6 +33,7 @@ var commands = []command{
 	{"eval", "score the opening classifier against hand labels", notImplemented("eval")},
 	{"serve", "serve the REST API", notImplemented("serve")},
 	{"migrate", "apply database migrations", runMigrate},
+	{"bench", "run the ingest benchmark matrix (deletes stored replays)", runBench},
 }
 
 // main hands the real arguments and output streams to run, so tests can

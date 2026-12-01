@@ -4,16 +4,16 @@ Read this first each session. Update it whenever a step finishes.
 
 ## Current state
 
-- **Current milestone:** M3 Store and ingest, awaiting owner review
-- **Last updated:** 2026-12-01 (doc comments on every remaining declaration, and `docs/code-guide.md`; no code changes)
-- **Next step:** owner reviews M3, and a push so CI runs the race detector over the new concurrent code (no C compiler locally). After that, M4 (benchmarks), which needs the large corpus. Don't start M4 unprompted.
+- **Current milestone:** M4 Benchmarks, in progress: tooling done, results wait on the corpus. M5 to M7 are being built straight after on stacked branches (owner decision, 2026-12-01; see `docs/decisions.md`).
+- **Last updated:** 2026-12-01
+- **Next step:** owner reviews the M4 to M7 pull requests in order. Then run `make bench CORPUS=<dir>` on the large corpus and fill in `docs/benchmarks.md`, including the profiling finding.
 
 ## Owner prerequisites
 
 The owner ticks these. Stop and ask if one is needed and still unticked.
 
 - [x] 5 to 10 sample 1v1 replays in `testdata/replays/`, all three races, at least one pre-1.18 and one Remastered (needed for M1). 10 owner replays from TL.net plus screp's public sample, all local only; see `docs/architecture.md`.
-- [x] Local Postgres for integration tests: role `bwa` (password `bwa`) owning databases `bwa` and `bwa_test` on the native PostgreSQL 18 service (needed for M3).
+- [x] Local Postgres for integration tests: role `bwa` (password `bwa`) owning databases `bwa` and `bwa_test` on the native PostgreSQL 18 service (needed for M3). On 2026-12-01 that service was no longer on this machine: the local PostgreSQL 17 cluster under `%LOCALAPPDATA%\PostgreSQL\data` has no `bwa` role. The M4 to M7 tests ran against a throwaway PostgreSQL 17.12 cluster created for the session on port 5433 (`postgres://bwa@localhost:5433/bwa_test`). Recreate the `bwa` role before running integration tests locally again.
 - [ ] Large benchmark corpus available locally, target 10,000 replays (needed for M4)
 - [ ] Label set in `PLAN.md` section 8 reviewed (needed for M5)
 - [ ] `labels.csv` with about 100 hand-labeled replays (needed for M5)
@@ -28,7 +28,7 @@ Status is one of: not started, in progress, awaiting review, done.
 | M1 Parse | done | `16a4a04`, `345eb0c`. Domain types, frame helpers, content hash, 1v1 filter, screp adapter, `bwa parse <file> [--json]`, golden test. Findings for all nine unconfirmed library items are in `docs/architecture.md`. Two remain open with safe fallbacks (Random race, and observers in non-melee games). |
 | M2 Analyze | done | `271d27a`, `4caa697`, `485eb7b`, plus docs, the worker queue model, the 8 MB size cap in `bwa parse`, and review fixes. CI passed on `8ecf9a2` (build, vet, golangci-lint, `go test -race`), with the replay-dependent tests skipped there because `testdata/` is not committed. APM, EAPM, redundancy, per-minute curves, de-noised build orders with per-race allowlists, worker estimate, matchup, and `Analyze` for one replay. `bwa parse` prints APM, EAPM, redundancy, and build orders (`--minutes`, default 5). Tests cover the section 12 edge cases; computed APM, EAPM, and redundancy agree with screp on all 11 samples. |
 | M3 Store and ingest | awaiting review | `4d33280` store (embedded migration `0001_init`, up-only migrator, `Save` with `rows` and `copy` modes, `LoadReplay`, `Counts`), `612d9b1` pipeline (producer, bounded channel, errgroup workers, dedup, failure isolation, cancellation, stage timing), `a8cdaf7` `bwa migrate` and `bwa ingest`. Done-when checks, run locally on 2026-10-13 against a native PostgreSQL 18 (no Docker on this machine): all tests pass with `TEST_DATABASE_URL` set, none skipped; `bwa ingest testdata/replays` twice gives the same row counts (11 replays: 10 ok, 1 skipped; 20 players, 8,309 build events, 588 APM minutes; the second run reports 11 duplicates and writes nothing); a Ctrl-Break (Windows' Ctrl-C equivalent for a background process) 1.5 s into a 660-file run printed the interrupted summary, exited 0, and left only complete replays. Not yet run: the race detector, which needs CI. |
-| M4 Benchmarks | not started | |
+| M4 Benchmarks | in progress | Branch `m4-benchmarks`. `--cpuprofile` and `--memprofile` on `bwa ingest`; `bwa bench` plus `make bench CORPUS=<dir>` run the section 13 matrix and print a report shaped like `docs/benchmarks.md`; `go test -bench` micro-benchmarks for analysis and parsing, with results recorded. Checked on the 11 samples (bench report and both profiles produced; those numbers are too small to record). Not done: the done-when needs the 10,000-replay corpus for the throughput table and the profiling finding. |
 | M5 Classifier | not started | |
 | M6 API | not started | |
 | M7 Package | not started | |
@@ -37,6 +37,8 @@ Status is one of: not started, in progress, awaiting review, done.
 
 Anything built differently from `PLAN.md`, with the reason. One line each, prefixed with the milestone.
 
+- M4: the benchmark runner is a subcommand, `bwa bench <dir> --confirm-truncate`, which `make bench` calls. Section 5 lists no such command; it keeps one binary and needs no `psql` to empty the tables.
+- M4: `bwa bench` leaves CPU model, RAM, disk, and Postgres location as "(fill in)" in its report; Go cannot read them portably.
 - M3: `bwa ingest` does not take `--cpuprofile` and `--memprofile` yet; they arrive with M4, which owns profiling.
 - M3: `--workers 0` is a usage error rather than "use the default"; leaving the flag out gives `runtime.NumCPU()`.
 - M3: the store has a read path (`LoadReplay`, `IDByHash`, `Counts`) before M6, so tests can check that both write modes store identical rows by reading them back.

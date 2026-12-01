@@ -68,11 +68,29 @@ Command used to capture the profile:
 
 ## Micro-benchmarks
 
-Command: `go test -bench . -benchmem ./internal/analyze/`
+Command: `go test -run '^$' -bench . -benchmem ./internal/analyze/ ./internal/parser/`
+
+Run on 2026-12-01 at commit `b9ca41c`: AMD Ryzen 5 5500 (6 cores, 6 logical
+CPUs reported), 32 GB RAM, Windows 11 Home, Go 1.27.4, default benchmark
+time, one run each. No database is involved.
+
+The `internal/analyze` benchmarks use a synthetic 20-minute 1v1 built in
+`bench_test.go` (about 450 APM per player and a production command every
+2.5 s, with spam-clicked structures). The `internal/parser` ones use the
+screp sample replay (21:41 game, 125 KB), so they skip where it is absent.
 
 | Benchmark | ns/op | B/op | allocs/op |
 |---|---|---|---|
-| | | | |
+| `BenchmarkPlayerActivity` (one player) | 42,622 | 512 | 1 |
+| `BenchmarkBuildOrder` (one player) | 130,104 | 102,248 | 23 |
+| `BenchmarkWorkersBefore` (one estimate, end of game) | 4,466 | 0 | 0 |
+| `BenchmarkAnalyze` (whole replay, both players) | 301,684 | 179,284 | 53 |
+| `BenchmarkParseSample` (screp decode of the sample) | 8,708,457 | 2,986,188 | 31,756 |
+| `BenchmarkParseAndAnalyzeSample` (decode plus analysis) | 9,796,972 | 3,080,945 | 31,806 |
+
+What this shows: on the sample replay, decoding takes about 8.7 ms and
+our analysis about 1.1 ms more, so parsing is roughly 90% of a worker's
+CPU work. The analysis functions are not where ingest time will go.
 
 ## Classifier evaluation
 
