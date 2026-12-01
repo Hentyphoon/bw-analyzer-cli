@@ -1,7 +1,7 @@
 # Code guide
 
 A file-by-file map of the code: what each file is for and what every
-function and type in it does. It describes the code as of M3. Keep it
+function and type in it does. It describes the code as of the latest milestone branch. Keep it
 current: when a file, function, or type is added, renamed, or removed,
 update its row here in the same commit.
 
@@ -53,7 +53,7 @@ and inspect their output.
 |---|---|---|
 | `exitOK`, `exitFatal`, `exitUsage` | constants | The three exit codes: 0, 1, 2. |
 | `command` | struct | One subcommand: its name, a one-line summary, and its run function. |
-| `commands` | variable | The list of all subcommands: `parse`, `ingest`, `eval`, `serve`, `migrate`. |
+| `commands` | variable | The list of all subcommands: `parse`, `ingest`, `eval`, `serve`, `migrate`, `bench`. |
 | `main` | func | Entry point. Calls `run` with the real arguments and exits with its code. |
 | `run` | func | Looks at the first argument and calls the matching subcommand, or prints help or an error. |
 | `usage` | func | Prints the list of subcommands. |
@@ -82,8 +82,30 @@ JSON. Used to inspect a replay by hand and to produce golden files.
 
 | Name | Kind | What it does |
 |---|---|---|
-| `runIngest` | func | Implements `bwa ingest`: checks flags (`--workers`, `--write-mode`, `--timeout`, `--force`), opens the database with one connection per worker, runs the pipeline, prints the summary. |
+| `runIngest` | func | Implements `bwa ingest`: checks flags (`--workers`, `--write-mode`, `--timeout`, `--force`, `--cpuprofile`, `--memprofile`), opens the database with one connection per worker, runs the pipeline under the profilers, prints the summary. |
 | `printSummary` | func | Prints the run summary: counts per outcome, wall time, replays/sec, and time spent in each stage. |
+
+### `profile.go`: pprof profiles for `bwa ingest`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `startProfiles` | func | Starts a CPU profile if a path is given and returns a `stop` function that ends it and writes a heap profile if that path is given. Wraps only the ingest run. |
+| `writeHeapProfile` | func | Runs a garbage collection, then writes the live heap to a file. |
+
+### `bench.go`: `bwa bench <dir> --confirm-truncate`
+
+Runs the benchmark matrix from PLAN.md section 13. Deletes every stored
+replay before each run, so it refuses to start without `--confirm-truncate`.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `benchRun` | struct | One configuration: name, worker count, write mode. |
+| `benchResult` | struct | A configuration plus the `pipeline.Summary` of its run. |
+| `benchEnv` | struct | Date, Go version, OS, CPU count, Postgres version, git commit. |
+| `benchMatrix` | func | The runs in order: `rows` baseline with 1 worker, `copy` with 1, then 2, 4, 8, and NumCPU workers, skipping a repeated count. |
+| `runBench` | func | Implements `bwa bench`: for each run, empties the tables, ingests the corpus, prints a progress line; then prints the report. |
+| `buildCommit` | func | The git commit embedded in the binary by `go build`. |
+| `writeBenchReport` | func | Prints the environment, corpus, throughput (with speedup over the baseline), and stage-time tables as Markdown shaped like `docs/benchmarks.md`. |
 
 ### `db.go`: database setup shared by commands, and `bwa migrate`
 
@@ -108,6 +130,10 @@ JSON. Used to inspect a replay by hand and to produce golden files.
 | | `cliCase`, `runCLICases` | Helper: one command line and the output it should produce, and a loop that runs them. |
 | | `TestParseSampleOutput` | Specific lines of `bwa parse` output on the screp sample. |
 | | `TestParseCommand` | Usage errors, a missing or garbage file, and the 8 MB cap. Runs without sample replays. |
+| `bench_test.go` | `TestBenchMatrix` | Run order and that NumCPU equal to a listed count is not run twice. |
+| | `TestWriteBenchReport` | The report's tables and the speedup column. |
+| | `TestBenchUsage` | `bwa bench` refuses to run without a directory or `--confirm-truncate`. |
+| | `TestBenchAndProfiles` | A real `bwa bench` run, and `bwa ingest` writing both profiles. Needs `TEST_DATABASE_URL`. |
 | `ingest_test.go` | `TestIngestAndMigrateUsage` | Bad flags and a missing `DATABASE_URL` give a usage error before any database work. |
 | | `TestMigrateAndIngest` | Runs the real `migrate` and `ingest` commands twice against a test database. Needs `TEST_DATABASE_URL`. |
 
@@ -232,6 +258,8 @@ The package comment only.
 | | `TestUntil` | Cutting a build order at a frame. |
 | | `TestMatchup` | Both race orders give the same matchup name. |
 | | `TestAnalyze` | `Analyze` accepts a 1v1 (with or without an observer) and refuses anything else. |
+| `bench_test.go` | `benchReplay` | Builds a synthetic busy 20-minute 1v1 for the benchmarks. |
+| | `BenchmarkPlayerActivity`, `BenchmarkBuildOrder`, `BenchmarkWorkersBefore`, `BenchmarkAnalyze` | Speed and allocations of each analysis function. Results are in `docs/benchmarks.md`. |
 
 ---
 
@@ -274,6 +302,7 @@ empty, as in CI.
 | | `TestRandomRaceRecordedAsPlayed` | A Random header race is recorded as the race played. |
 | | `TestMarkNonBuildersAsObservers` | Which players become observers. |
 | | `TestObserverInTopVsBottomGame` | An idle human added to a ShieldBattery game doesn't stop it counting as a 1v1. |
+| `bench_test.go` | `BenchmarkParseSample`, `BenchmarkParseAndAnalyzeSample` | Speed of decoding the screp sample, alone and with analysis. |
 | `analyze_test.go` | `TestActivityMatchesLibrary` | Our APM, EAPM, and redundancy equal screp's on every sample. |
 | | `TestWorkerEstimateOnSample` | The worker estimate gives 9 Depot and 11 Barracks for the sample's Terran. |
 | | `TestAllowlistNamesExistInLibrary` | Every allowlist name exists in screp, so a typo can't silently drop a unit. |
@@ -294,6 +323,8 @@ migrator, and the code that writes and reads replays.
 | `Store.Close` | method | Closes every connection. |
 | `Store.Ping` | method | Checks the database is reachable. |
 | `Store.MaxConns` | method | The pool size. |
+| `Store.ServerVersion` | method | The Postgres server version, for benchmark reports. |
+| `Store.Truncate` | method | Deletes every stored replay and resets the ID sequences, keeping the schema. Used by `bwa bench` before each run. |
 
 ### `record.go`: what gets stored
 
@@ -451,7 +482,7 @@ Only `doc.go` for now. The HTTP handlers for `bwa serve` arrive in M6.
 
 | File | What it is |
 |---|---|
-| `Makefile` | `build`, `test`, `vet`, `lint`, `db-up`, `db-down`, `migrate`, `bench` (M4), `clean`. `RACE=` turns off the race detector on machines without a C compiler. |
+| `Makefile` | `build`, `test`, `vet`, `lint`, `db-up`, `db-down`, `migrate`, `bench` (`make bench CORPUS=<dir>`; deletes stored replays), `clean`. `RACE=` turns off the race detector on machines without a C compiler. |
 | `docker-compose.yml` | Postgres 16 for local development. |
 | `.github/workflows/ci.yml` | CI on every push: build, vet, golangci-lint, and `go test -race` against a Postgres service. |
 | `go.mod`, `go.sum` | Module definition and dependency checksums. |
