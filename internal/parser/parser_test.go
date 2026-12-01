@@ -21,7 +21,7 @@ const sampleFile = "../../testdata/replays/screp_shieldbattery_zvt.rep"
 
 // readSample returns the screp sample replay's bytes, skipping the test when
 // the file is absent.
-func readSample(t *testing.T) []byte {
+func readSample(t testing.TB) []byte {
 	t.Helper()
 	data, err := os.ReadFile(sampleFile)
 	if errors.Is(err, os.ErrNotExist) {
