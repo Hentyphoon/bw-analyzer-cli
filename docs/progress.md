@@ -4,7 +4,7 @@ Read this first each session. Update it whenever a step finishes.
 
 ## Current state
 
-- **Current milestone:** M4 Benchmarks, in progress: tooling done, results wait on the corpus. M5 to M7 are being built straight after on stacked branches (owner decision, 2026-12-01; see `docs/decisions.md`).
+- **Current milestone:** M5 Classifier, in progress: rules and `bwa eval` done, accuracy waits on `labels.csv`. M4's results wait on the corpus. M4 to M7 are built back to back on stacked branches (owner decision, 2026-12-01; see `docs/decisions.md`).
 - **Last updated:** 2026-12-01
 - **Next step:** owner reviews the M4 to M7 pull requests in order. Then run `make bench CORPUS=<dir>` on the large corpus and fill in `docs/benchmarks.md`, including the profiling finding.
 
@@ -29,7 +29,7 @@ Status is one of: not started, in progress, awaiting review, done.
 | M2 Analyze | done | `271d27a`, `4caa697`, `485eb7b`, plus docs, the worker queue model, the 8 MB size cap in `bwa parse`, and review fixes. CI passed on `8ecf9a2` (build, vet, golangci-lint, `go test -race`), with the replay-dependent tests skipped there because `testdata/` is not committed. APM, EAPM, redundancy, per-minute curves, de-noised build orders with per-race allowlists, worker estimate, matchup, and `Analyze` for one replay. `bwa parse` prints APM, EAPM, redundancy, and build orders (`--minutes`, default 5). Tests cover the section 12 edge cases; computed APM, EAPM, and redundancy agree with screp on all 11 samples. |
 | M3 Store and ingest | awaiting review | `4d33280` store (embedded migration `0001_init`, up-only migrator, `Save` with `rows` and `copy` modes, `LoadReplay`, `Counts`), `612d9b1` pipeline (producer, bounded channel, errgroup workers, dedup, failure isolation, cancellation, stage timing), `a8cdaf7` `bwa migrate` and `bwa ingest`. Done-when checks, run locally on 2026-10-13 against a native PostgreSQL 18 (no Docker on this machine): all tests pass with `TEST_DATABASE_URL` set, none skipped; `bwa ingest testdata/replays` twice gives the same row counts (11 replays: 10 ok, 1 skipped; 20 players, 8,309 build events, 588 APM minutes; the second run reports 11 duplicates and writes nothing); a Ctrl-Break (Windows' Ctrl-C equivalent for a background process) 1.5 s into a 660-file run printed the interrupted summary, exited 0, and left only complete replays. Not yet run: the race detector, which needs CI. |
 | M4 Benchmarks | in progress | Branch `m4-benchmarks`. `--cpuprofile` and `--memprofile` on `bwa ingest`; `bwa bench` plus `make bench CORPUS=<dir>` run the section 13 matrix and print a report shaped like `docs/benchmarks.md`; `go test -bench` micro-benchmarks for analysis and parsing, with results recorded. Checked on the 11 samples (bench report and both profiles produced; those numbers are too small to record). Not done: the done-when needs the 10,000-replay corpus for the throughput table and the profiling finding. |
-| M5 Classifier | not started | |
+| M5 Classifier | in progress | Branch `m5-classifier`. Every label in `analyze/openings.go`, rules in `analyze/classify.go` (PLAN.md section 8, plus the 4:00 proxy cannon limit), `opening` filled at ingest and shown by `bwa parse`, `bwa eval` with overall and per-race accuracy, per-race confusion matrices, and a `--set tune|holdout` split. Rule tests cover every rule, rule-order conflicts, and the proxy boundary. On the 11 samples every player gets a plausible label (5 Forge FE, 2 Stargate, 5 12 Hatch, 4 Overpool, 1 12 Pool, 2 1 Rax FE, 1 14 CC). Not done: the done-when needs your `labels.csv` for accuracy, and the label set in section 8 is not reviewed yet. |
 | M6 API | not started | |
 | M7 Package | not started | |
 
@@ -37,6 +37,9 @@ Status is one of: not started, in progress, awaiting review, done.
 
 Anything built differently from `PLAN.md`, with the reason. One line each, prefixed with the milestone.
 
+- M5: a proxy Photon Cannon counts for Cannon Rush only before 4:00 (`analyze.ProxyCannonBy`). Section 8 sets no limit; without one, 3 of the 7 Protoss sample players, all Forge FE, read as Cannon Rush because of later cannons at expansions. Provisional until checked against labels.
+- M5: `bwa eval` takes `--set all|tune|holdout` (not in section 5) so accuracy can be reported on labels not used for tuning, as `docs/goals.md` requires. It prints one confusion matrix per race rather than one for all labels, to keep each readable.
+- M5: `bwa parse` prints each player's opening (an `Opening:` line, and `opening` in `--json`). The golden files gain that field; regenerated locally and checked that nothing else changed.
 - M4: the benchmark runner is a subcommand, `bwa bench <dir> --confirm-truncate`, which `make bench` calls. Section 5 lists no such command; it keeps one binary and needs no `psql` to empty the tables.
 - M4: `bwa bench` leaves CPU model, RAM, disk, and Postgres location as "(fill in)" in its report; Go cannot read them portably.
 - M3: `bwa ingest` does not take `--cpuprofile` and `--memprofile` yet; they arrive with M4, which owns profiling.
@@ -57,6 +60,7 @@ Anything built differently from `PLAN.md`, with the reason. One line each, prefi
 
 Anything unexpected found in real replays. These feed `docs/architecture.md` and the owner's interview answers.
 
+- M5: build orders cover the whole game, so rules that look for "a proxy" anything with no time limit catch expansions: Forge FE players' cannons at a third base sit past 40% of the start-to-start distance. The natural expansion sits at 25 to 28% in the samples, so the 40% threshold itself holds up.
 - M1: build positions are in tiles, but start locations are in pixels. The adapter multiplies build positions by 32.
 - M1: ShieldBattery records 1v1 games as `Top vs Bottom`, so game type can't be used as a 1v1 signal.
 - M1: screp's `ineffective` flag catches only some repeated build commands. 50 same-structure, same-tile repeats within 10 seconds were still marked effective, so M2 needs its own collapse step.
@@ -78,4 +82,5 @@ From the M2 review; all three are done in M3.
 
 Open questions that block or affect upcoming work. Remove each one when answered and record the answer in `docs/decisions.md`.
 
-- None at the moment.
+- M5: review the label set in PLAN.md section 8 before labeling (prerequisite). Two rule-order cases from the samples to decide on: (1) a Protoss who orders Nexus, then Forge, then Gateway matches Forge FE before Nexus First is checked; (2) Gateway, Nexus, then Cybernetics Core fails 1 Gate FE (which wants the Core before the Nexus) and is labeled by its first tech structure (two Protoss samples come out Stargate this way). Both are coded as written and pinned by tests.
+- M5: confirm the 4:00 limit on proxy cannons, or pick another, once labels exist.

@@ -94,7 +94,13 @@ CPU work. The analysis functions are not where ingest time will go.
 
 ## Classifier evaluation
 
-Command: `bwa eval --labels labels.csv --dir <dir>`
+Command: `bwa eval --labels labels.csv --dir <dir> --set holdout`
+
+How the labels are split: `bwa eval --set` puts each labeled replay file
+in the held-out set when the FNV-1a hash of its lower-cased name, modulo
+100, is below 30 (`analyze.InHoldout`), so about 30% of files are held out
+and both players of a game stay together. Tune rules with `--set tune` and
+report the score from `--set holdout`.
 
 | | |
 |---|---|
