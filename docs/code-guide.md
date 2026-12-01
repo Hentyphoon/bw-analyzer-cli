@@ -13,6 +13,7 @@ For why the code is shaped this way, see `docs/architecture.md` and
 ```
 cmd/bwa            the bwa binary: reads flags, calls into internal/, prints results
   │
+  ├─ internal/api        HTTP API for bwa serve: reads from store, uploads through pipeline
   ├─ internal/pipeline   concurrent ingest: walks a directory, runs N workers
   │     │
   │     ├─ internal/parser    replay bytes  → replay.Replay   (only place screp is used)
@@ -57,7 +58,6 @@ and inspect their output.
 | `main` | func | Entry point. Calls `run` with the real arguments and exits with its code. |
 | `run` | func | Looks at the first argument and calls the matching subcommand, or prints help or an error. |
 | `usage` | func | Prints the list of subcommands. |
-| `notImplemented` | func | Returns a placeholder run function for a subcommand whose milestone has not landed yet. |
 | `printf` | func | `fmt.Fprintf` that deliberately ignores write errors to the terminal. |
 | `sprintf` | func | `fmt.Sprintf`, named to match `printf`. |
 
@@ -125,6 +125,12 @@ replay before each run, so it refuses to start without `--confirm-truncate`.
 | `buildCommit` | func | The git commit embedded in the binary by `go build`. |
 | `writeBenchReport` | func | Prints the environment, corpus, throughput (with speedup over the baseline), and stage-time tables as Markdown shaped like `docs/benchmarks.md`. |
 
+### `serve.go`: `bwa serve`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `runServe` | func | Implements `bwa serve`: checks flags (`--addr`, `--max-upload-concurrency`, `--timeout`), opens the database (pool = upload limit + NumCPU), builds the API, listens, and serves until Ctrl-C or SIGTERM. |
+
 ### `db.go`: database setup shared by commands, and `bwa migrate`
 
 | Name | Kind | What it does |
@@ -157,6 +163,7 @@ replay before each run, so it refuses to start without `--confirm-truncate`.
 | | `TestEvalNothingScorable` | Unknown labels and missing replays are reported by line; nothing scorable is an error. |
 | | `TestEvalSample` | A scored run on the screp sample: one right, one wrong, one unknown player. |
 | | `TestInEvalSet` | `tune` and `holdout` split every file; `all` keeps them all. |
+| `serve_test.go` | `TestServeUsage` | Bad flags and a missing `DATABASE_URL` are usage errors. |
 | `ingest_test.go` | `TestIngestAndMigrateUsage` | Bad flags and a missing `DATABASE_URL` give a usage error before any database work. |
 | | `TestMigrateAndIngest` | Runs the real `migrate` and `ingest` commands twice against a test database. Needs `TEST_DATABASE_URL`. |
 
@@ -435,6 +442,22 @@ migrator, and the code that writes and reads replays.
 | `deref` | func | A nullable text column as a string. |
 | `Store.IDByHash` | method | The ID of the replay with this hash. The pipeline's duplicate check. |
 
+### `query.go`: reads for the API
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ReplayFilter` | struct | Matchup, map, player filters, the keyset cursor (`BeforeID`), and the limit. |
+| `ReplaySummary` | struct | One listed replay: ID, file, map, matchup, length, date, players. |
+| `PlayerSummary` | struct | One listed player: name, race, result, opening. |
+| `Store.ListReplays` | method | Analyzed replays matching a filter, newest first, with their players fetched in one extra query. |
+| `Tally` | struct | Games, games with a known result, and wins. |
+| `MatchupStat` | struct | A non-mirror race pairing and its tally, from the first race's side. |
+| `Store.MatchupStats` | method | Tallies per non-mirror matchup, counting each game once from the race that sorts first. |
+| `OpeningStat` | struct | A race, an opening, and its tally. |
+| `Store.OpeningStats` | method | Openings played in one matchup, by race, most played first. |
+| `Store.PlayerOpenings` | method | The scouting query: one player's openings against a race. |
+| `collectOpeningStats` | func | Reads rows of race, opening, and tally. |
+
 ### `migrate.go`: the migrator
 
 | Name | Kind | What it does |
@@ -538,9 +561,92 @@ sequence step by step.
 
 ---
 
-## `internal/api`
+## `internal/api`: the HTTP API
 
-Only `doc.go` for now. The HTTP handlers for `bwa serve` arrive in M6.
+Handlers for `bwa serve`, on the standard library's `http.ServeMux`. Every
+error is `{"error": "..."}` with a matching status.
+
+### `server.go`: routes, dependencies, and serving
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Store` | interface | The reads the API needs. `*store.Store` implements it. |
+| `Ingester` | interface | `IngestBytes`, for uploads. `*pipeline.Ingester` implements it. |
+| `Server` | struct | The store, ingester, logger, and the upload semaphore (a buffered channel). |
+| `New` | func | Builds a `Server` with a given upload limit. |
+| `Server.Handler` | method | Registers every route and wraps them in logging and panic recovery. |
+| `ShutdownTimeout` | constant | 10 s for requests in flight after a stop signal. |
+| `Serve` | func | Serves on a listener until the context is cancelled, then shuts down gracefully. Two goroutines in an errgroup: one serves, one waits and calls `Shutdown`. |
+
+### `middleware.go`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `statusRecorder` | struct | Wraps the response writer to remember the status code. |
+| `statusRecorder.WriteHeader` | method | Records the status, then writes it. |
+| `Server.logRequests` | method | Logs method, path, status, and duration for every request. |
+| `Server.recoverPanics` | method | Turns a handler panic into a logged 500 with a JSON body. |
+
+### `respond.go`: JSON and validation helpers
+
+| Name | Kind | What it does |
+|---|---|---|
+| `errorBody` | struct | `{"error": "..."}`. |
+| `writeJSON`, `writeError` | funcs | Write a JSON body, or an error body, with a status. |
+| `Server.serverError` | method | Logs an unexpected error and answers 500 without exposing it. |
+| `defaultLimit`, `maxLimit` | constants | 20 and 100 items per page. |
+| `validMatchups` | variable | The six matchup names. |
+| `parseID`, `parseLimit`, `parseCursor`, `checkMatchup`, `parseRace` | funcs | Validate request input; their errors become 400 messages. |
+| `tallyJSON`, `newTally` | struct, func | A tally with its win rate, as the API reports it. |
+| `rate` | func | A ratio, or `nil` (JSON `null`) when the divisor is 0. |
+
+### `replays.go`: replay endpoints
+
+| Name | Kind | What it does |
+|---|---|---|
+| `maxUploadBody` | constant | 8 MB plus room for the multipart form. |
+| `uploadResult` | struct | The ID and `ok` or `duplicate`. |
+| `Server.uploadReplay` | method | `POST /replays`: takes a semaphore slot or answers 429, caps the body, ingests, maps the outcome to 201, 200, or 422. |
+| `replayItem`, `playerItem`, `replayList` | structs | The list response and its page cursor. |
+| `Server.listReplays` | method | `GET /replays`: validates, asks the store for `limit + 1` rows, sets `next_cursor`. |
+| `replayDetail`, `playerDetail` | structs | One replay with its players' metrics. |
+| `Server.loadReplay` | method | Reads `{id}` and loads the replay, answering 400 or 404 itself. |
+| `Server.getReplay` | method | `GET /replays/{id}`. |
+| `buildStep`, `playerBuild` | structs | Build order output. |
+| `Server.getBuildOrders` | method | `GET /replays/{id}/build-orders`. |
+| `minuteJSON`, `playerTimeline` | structs | APM curve output. |
+| `Server.getTimeline` | method | `GET /replays/{id}/timeline`. |
+
+### `stats.go`: statistics and scouting
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Server.healthz` | method | `GET /healthz`: 200 when the database answers, 503 when not. |
+| `nonMirror` | variable | PvT, PvZ, TvZ. |
+| `raceRecord`, `matchupJSON` | structs | A matchup with each race's wins and win rate. |
+| `Server.matchupStats` | method | `GET /stats/matchups`, always listing all three non-mirror matchups. |
+| `openingJSON`, `openingItems` | struct, func | An opening's share and record; shares are per race. |
+| `Server.openingStats` | method | `GET /stats/openings?matchup=`. |
+| `scoutingReport` | struct | A player's total record against a race and their openings. |
+| `Server.playerOpenings` | method | `GET /players/{name}/openings?vs=`. |
+
+### Tests in `internal/api`
+
+| File | Name | What it checks |
+|---|---|---|
+| `api_test.go` | `fakeStore`, `fakeIngester` | Fakes for the two interfaces. |
+| | `do`, `multipartFile`, `quietLog` | Helpers: send a request; build an upload body; discard logs. |
+| | `TestValidation` | Every bad parameter is a 400 naming the problem. |
+| | `TestNotFoundAndHealth` | 404 for an unknown replay; healthz 200 and 503. |
+| | `TestPanicRecovery` | A panic becomes a JSON 500 and the server keeps working. |
+| | `TestListPaging` | `limit + 1` is requested and the extra row becomes `next_cursor`; filters are trimmed and passed on. |
+| | `TestUploadStatus` | 201, 200, 422, and 500 for each upload outcome. |
+| | `TestUploadBadRequests` | Missing file field, non-multipart body, and an oversized body (413). |
+| | `TestUploadLimit` | A second upload gets 429 while the only slot is held, and the slot frees afterwards. |
+| | `TestServeShutsDownGracefully` | Cancelling `Serve` lets a request in flight finish, then returns nil. |
+| `integration_test.go` | `seedGame`, `getJSON`, `itoa` | Helpers: save an analyzed game; GET and decode. |
+| | `TestAPIAgainstDatabase` | Every read endpoint against seeded games: order, pagination, filters, detail, build orders, timeline, stats, scouting. Needs `TEST_DATABASE_URL`. |
+| | `TestUploadAgainstDatabase` | Real uploads through the parser: garbage is 422 and recorded; the sample is 201, then 200; the scouting report finds its player. |
 
 ## `migrations/`
 

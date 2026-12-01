@@ -4,7 +4,7 @@ Read this first each session. Update it whenever a step finishes.
 
 ## Current state
 
-- **Current milestone:** M5 Classifier, in progress: rules and `bwa eval` done, accuracy waits on `labels.csv`. M4's results wait on the corpus. M4 to M7 are built back to back on stacked branches (owner decision, 2026-12-01; see `docs/decisions.md`).
+- **Current milestone:** M6 API, awaiting review. M4's results wait on the corpus and M5's accuracy on `labels.csv`. M4 to M7 are built back to back on stacked branches (owner decision, 2026-12-01; see `docs/decisions.md`).
 - **Last updated:** 2026-12-01
 - **Next step:** owner reviews the M4 to M7 pull requests in order. Then run `make bench CORPUS=<dir>` on the large corpus and fill in `docs/benchmarks.md`, including the profiling finding.
 
@@ -30,13 +30,15 @@ Status is one of: not started, in progress, awaiting review, done.
 | M3 Store and ingest | awaiting review | `4d33280` store (embedded migration `0001_init`, up-only migrator, `Save` with `rows` and `copy` modes, `LoadReplay`, `Counts`), `612d9b1` pipeline (producer, bounded channel, errgroup workers, dedup, failure isolation, cancellation, stage timing), `a8cdaf7` `bwa migrate` and `bwa ingest`. Done-when checks, run locally on 2026-10-13 against a native PostgreSQL 18 (no Docker on this machine): all tests pass with `TEST_DATABASE_URL` set, none skipped; `bwa ingest testdata/replays` twice gives the same row counts (11 replays: 10 ok, 1 skipped; 20 players, 8,309 build events, 588 APM minutes; the second run reports 11 duplicates and writes nothing); a Ctrl-Break (Windows' Ctrl-C equivalent for a background process) 1.5 s into a 660-file run printed the interrupted summary, exited 0, and left only complete replays. Not yet run: the race detector, which needs CI. |
 | M4 Benchmarks | in progress | Branch `m4-benchmarks`. `--cpuprofile` and `--memprofile` on `bwa ingest`; `bwa bench` plus `make bench CORPUS=<dir>` run the section 13 matrix and print a report shaped like `docs/benchmarks.md`; `go test -bench` micro-benchmarks for analysis and parsing, with results recorded. Checked on the 11 samples (bench report and both profiles produced; those numbers are too small to record). Not done: the done-when needs the 10,000-replay corpus for the throughput table and the profiling finding. |
 | M5 Classifier | in progress | Branch `m5-classifier`. Every label in `analyze/openings.go`, rules in `analyze/classify.go` (PLAN.md section 8, plus the 4:00 proxy cannon limit), `opening` filled at ingest and shown by `bwa parse`, `bwa eval` with overall and per-race accuracy, per-race confusion matrices, and a `--set tune|holdout` split. Rule tests cover every rule, rule-order conflicts, and the proxy boundary. On the 11 samples every player gets a plausible label (5 Forge FE, 2 Stargate, 5 12 Hatch, 4 Overpool, 1 12 Pool, 2 1 Rax FE, 1 14 CC). Not done: the done-when needs your `labels.csv` for accuracy, and the label set in section 8 is not reviewed yet. |
-| M6 API | not started | |
+| M6 API | awaiting review | Branch `m6-api`. `bwa serve` with every section 11 endpoint, validation (400), keyset pagination, upload semaphore (429), body cap (413), request logging, panic recovery, server timeouts, and graceful shutdown with a 10 s deadline. Done-when checks, run 2026-12-01 against the scratch PostgreSQL 17.12: API tests pass (validation, upload codes, panic recovery, paging, shutdown with a request in flight, and every endpoint against a real database); with the 11 samples ingested, the scouting endpoint returned the right openings and records over live HTTP, and uploading the screp sample again returned 200 with its existing ID. |
 | M7 Package | not started | |
 
 ## Deviations from the plan
 
 Anything built differently from `PLAN.md`, with the reason. One line each, prefixed with the milestone.
 
+- M6: `bwa serve` also takes `--timeout` (per-upload database work, as in `bwa ingest`). An upload over the body cap answers 413, which section 11 does not list.
+- M6: `GET /replays` lists analyzed (`ok`) replays only; failed and skipped files are reachable by ID. An unknown player's scouting report is a 200 with zero games rather than a 404.
 - M5: a proxy Photon Cannon counts for Cannon Rush only before 4:00 (`analyze.ProxyCannonBy`). Section 8 sets no limit; without one, 3 of the 7 Protoss sample players, all Forge FE, read as Cannon Rush because of later cannons at expansions. Provisional until checked against labels.
 - M5: `bwa eval` takes `--set all|tune|holdout` (not in section 5) so accuracy can be reported on labels not used for tuning, as `docs/goals.md` requires. It prints one confusion matrix per race rather than one for all labels, to keep each readable.
 - M5: `bwa parse` prints each player's opening (an `Opening:` line, and `opening` in `--json`). The golden files gain that field; regenerated locally and checked that nothing else changed.
