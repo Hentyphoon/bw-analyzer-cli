@@ -51,7 +51,8 @@ func TestRunRecordsEveryOutcome(t *testing.T) {
 				reasons[rec.Status] = append(reasons[rec.Status], rec.Reason)
 				if rec.Status == store.StatusOK {
 					if rec.Matchup != "TvZ" || len(rec.Players) != 2 || len(rec.Players[0].BuildOrder) == 0 ||
-						len(rec.Players[0].Minutes) != 11 || rec.Players[0].OpponentRace != replay.Terran {
+						len(rec.Players[0].Minutes) != 11 || rec.Players[0].OpponentRace != replay.Terran ||
+						rec.Players[0].Opening == "" {
 						t.Errorf("ok record incomplete: %+v", rec)
 					}
 				}

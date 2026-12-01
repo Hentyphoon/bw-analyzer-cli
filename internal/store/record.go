@@ -42,8 +42,8 @@ type Player struct {
 	APM          float64
 	EAPM         float64
 	Redundancy   float64
-	// Opening is the classifier's label. It is filled from M5 on; until
-	// then it is stored as an empty string.
+	// Opening is the classifier's label, such as "12 Hatch". Replays
+	// ingested before M5 hold an empty string until re-ingested with --force.
 	Opening    string
 	BuildOrder []BuildEvent
 	Minutes    []Minute

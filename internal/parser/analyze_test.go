@@ -121,3 +121,24 @@ func TestAllowlistNamesExistInLibrary(t *testing.T) {
 		}
 	}
 }
+
+// TestOpeningsOnSample checks the classifier on the screp sample: the Zerg
+// orders a Hatchery at 1:38 before the Spawning Pool at 1:55 (12 Hatch),
+// and the Terran a Barracks at 1:24 then a Command Center at 2:33 before
+// any Factory (1 Rax FE).
+func TestOpeningsOnSample(t *testing.T) {
+	r, err := Screp{}.Parse(readSample(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := analyze.Analyze(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]analyze.Opening{"[z]home": analyze.TwelveHatch, "IlIIlIlIlIIllII": analyze.OneRaxFE}
+	for _, pr := range rep.Players {
+		if pr.Opening != want[pr.Player.Name] {
+			t.Errorf("%s: opening %q, want %q", pr.Player.Name, pr.Opening, want[pr.Player.Name])
+		}
+	}
+}
