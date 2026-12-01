@@ -30,7 +30,7 @@ type command struct {
 var commands = []command{
 	{"parse", "print one replay's summary and build orders", runParse},
 	{"ingest", "concurrently ingest a directory of replays into Postgres", runIngest},
-	{"eval", "score the opening classifier against hand labels", notImplemented("eval")},
+	{"eval", "score the opening classifier against hand labels", runEval},
 	{"serve", "serve the REST API", notImplemented("serve")},
 	{"migrate", "apply database migrations", runMigrate},
 	{"bench", "run the ingest benchmark matrix (deletes stored replays)", runBench},

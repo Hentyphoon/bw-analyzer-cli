@@ -129,6 +129,37 @@ low. Openings are decided before that. An order the player could not afford
 still enters the modeled queue; the exact opening counts above suggest this
 rarely matters early on.
 
+### Opening classifier
+
+`Classify` labels one player's opening from their de-noised build order.
+Each race has one `switch` in `classify.go` whose cases are the rules of
+PLAN.md section 8, top to bottom, first match wins: the order of the cases
+is part of each definition (4 Pool is checked before 12 Hatch, so a 5-worker
+pool with an early Hatchery is still a 4 Pool). Every label is a constant in
+`openings.go`, so hand labels can be checked against the list.
+
+Rules compare when things were first, or second, ordered. An order that
+never happened gets the frame `never`, which sorts after every real frame,
+so "Hatchery before Spawning Pool" is true when the player made a Hatchery
+and no Pool. "Second Command Center" in the plan means the first one
+ordered, since everyone starts with one.
+
+Proxies need positions, which build order steps do not carry, so the
+classifier also gets every effective build command with its position
+(`Placement`) and both start locations. A structure is a proxy when it is
+farther from its owner's start than 40% of the start-to-start distance. A
+share works on any map size; in the samples the natural expansion sits at
+25 to 28%. When either start location is missing, nothing is a proxy.
+
+Because build orders cover the whole game, a proxy check without a time
+limit finds expansions: Forge FE players' cannons at a third base sit past
+40%. So a proxy Gateway counts only before 2:30 (the plan's limit) and a
+proxy cannon only before 4:00 (added, provisional).
+
+`bwa eval` scores the rules against hand labels. To report accuracy on
+labels the rules were not tuned on, `--set holdout` keeps the 30% of files
+whose name hash falls in the held-out range, and `--set tune` the rest.
+
 ## Storage (`internal/store`)
 
 The schema is PLAN.md section 9, in `migrations/0001_init.sql`. It is

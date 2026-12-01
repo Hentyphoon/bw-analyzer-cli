@@ -24,6 +24,7 @@ type PlayerReport struct {
 	OpponentRace replay.Race   `json:"opponent_race"`
 	Activity     Activity      `json:"activity"`
 	BuildOrder   []BuildStep   `json:"build_order"`
+	Opening      Opening       `json:"opening"`
 }
 
 // Analyze computes the report for a replay that passes the 1v1 filter.
@@ -36,11 +37,20 @@ func Analyze(r *replay.Replay) (Report, error) {
 	ps := r.Competitors()
 	rep := Report{Matchup: Matchup(ps[0].Race, ps[1].Race)}
 	for i, p := range ps {
+		opp := ps[1-i]
+		steps := BuildOrder(r, p)
 		rep.Players = append(rep.Players, PlayerReport{
 			Player:       p,
-			OpponentRace: ps[1-i].Race,
+			OpponentRace: opp.Race,
 			Activity:     PlayerActivity(r, p.ID),
-			BuildOrder:   BuildOrder(r, p),
+			BuildOrder:   steps,
+			Opening: Classify(OpeningInput{
+				Race:          p.Race,
+				Steps:         steps,
+				Placements:    placements(r, p.ID),
+				Start:         p.Start,
+				OpponentStart: opp.Start,
+			}),
 		})
 	}
 	return rep, nil

@@ -5,10 +5,10 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M4 (benchmarks): the benchmark tooling and profiling flags
-are built; the throughput results wait on a large replay corpus. `bwa
-parse`, `bwa migrate`, `bwa ingest`, and `bwa bench` work; `eval` and
-`serve` are stubs until their milestones land.
+Status: milestone M5 (opening classifier) built. The benchmark results (M4)
+wait on a large replay corpus and the classifier's accuracy (M5) on hand
+labels. `bwa parse`, `bwa migrate`, `bwa ingest`, `bwa bench`, and `bwa
+eval` work; `serve` is a stub until M6.
 
 ## Usage
 
@@ -30,6 +30,7 @@ Team  Race  Result    APM  EAPM  Redundancy  Player
    2  T     win       322   224         31%  IlIIlIlIlIIllII
 
 Build order: [z]home (Z), first 5 minutes
+Opening: 12 Hatch
    0:01  Drone
    0:52  Overlord
    1:38  Hatchery
@@ -123,6 +124,38 @@ Brood War counts time in frames; one frame is 42 ms at Fastest speed.
   same spot, or the same research, within 10 seconds collapse into one.
 - **Matchup**: the two race letters sorted and joined with `v`, so both
   players of a game share it: `PvT`, never `TvP`.
+- **Opening**: a label from the rule-based classifier below.
+
+## Openings
+
+Each player's build order is labeled by rules checked top to bottom, first
+match wins (`internal/analyze/classify.go`; every label is defined in
+`openings.go`). Worker counts are the estimate described in
+[docs/architecture.md](docs/architecture.md). A structure is a *proxy*
+when it is farther from the player's start than 40% of the distance
+between the two starts.
+
+| Race | Labels, in rule order |
+|---|---|
+| Zerg | 4 Pool, 12 Hatch, Overpool, 9 Pool, 12 Pool |
+| Terran | BBS, 14 CC, 2 Rax, 1 Rax FE, 2 Fact, 1-1-1, 1 Fact FE |
+| Protoss | Cannon Rush, Proxy Gateway, Forge FE, Nexus First, 2 Gate, 1 Gate FE, Robo, Citadel, Stargate |
+
+Anything else is `Other`. The rules are in `PLAN.md` section 8, with one
+change: a proxy cannon counts for Cannon Rush only before 4:00, since a
+whole-game build order otherwise picks up cannons at later expansions.
+
+```sh
+bwa eval --labels labels.csv --dir <replay dir> [--set all|tune|holdout]
+```
+
+`labels.csv` has the columns `file,player,label`, with labels spelled
+exactly as above. `bwa eval` needs no database: it parses each replay,
+classifies the named player, and prints overall accuracy, accuracy per
+race, and a confusion matrix per race. `--set holdout` scores only the 30%
+of replay files held out from rule tuning (chosen by a hash of the file
+name), and `--set tune` the rest. The reported accuracy, once measured, is
+in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Known limitation
 

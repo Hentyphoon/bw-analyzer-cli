@@ -55,6 +55,7 @@ type playerAnalysis struct {
 	APM          float64          `json:"apm"`
 	EAPM         float64          `json:"eapm"`
 	Redundancy   float64          `json:"redundancy"`
+	Opening      analyze.Opening  `json:"opening"`
 	Minutes      []analyze.Minute `json:"minutes"`
 	BuildOrder   []stepOutput     `json:"build_order"`
 }
@@ -165,6 +166,7 @@ func summarize(r *replay.Replay, minutes int) parseOutput {
 			APM:          pr.Activity.APM,
 			EAPM:         pr.Activity.EAPM,
 			Redundancy:   pr.Activity.Redundancy,
+			Opening:      pr.Opening,
 			Minutes:      pr.Activity.Minutes,
 			BuildOrder:   []stepOutput{},
 		}
@@ -219,6 +221,7 @@ func printText(w io.Writer, out parseOutput) {
 		} else {
 			printf(w, "\nBuild order: %s (%s)\n", p.Name, p.Race)
 		}
+		printf(w, "Opening: %s\n", p.Analysis.Opening)
 		for _, s := range p.Analysis.BuildOrder {
 			printf(w, "%7s  %s\n", s.Time, s.Name)
 		}

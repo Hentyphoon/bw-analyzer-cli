@@ -57,7 +57,7 @@ and inspect their output.
 | `main` | func | Entry point. Calls `run` with the real arguments and exits with its code. |
 | `run` | func | Looks at the first argument and calls the matching subcommand, or prints help or an error. |
 | `usage` | func | Prints the list of subcommands. |
-| `notImplemented` | func | Returns a placeholder run function for `eval` and `serve`, which come in M5 and M6. |
+| `notImplemented` | func | Returns a placeholder run function for a subcommand whose milestone has not landed yet. |
 | `printf` | func | `fmt.Fprintf` that deliberately ignores write errors to the terminal. |
 | `sprintf` | func | `fmt.Sprintf`, named to match `printf`. |
 
@@ -70,11 +70,11 @@ JSON. Used to inspect a replay by hand and to produce golden files.
 |---|---|---|
 | `parseOutput` | struct | The `--json` output and golden-file format: file, map, version, duration, matchup or skip reason, players. |
 | `playerOutput` | struct | One player in that output: the parsed player, command counts, and (for 1v1 players) their analysis. |
-| `playerAnalysis` | struct | One player's APM, EAPM, redundancy, per-minute curve, and build order. |
+| `playerAnalysis` | struct | One player's APM, EAPM, redundancy, opening, per-minute curve, and build order. |
 | `stepOutput` | struct | One build order step plus its time as `m:ss`. |
 | `runParse` | func | Implements `bwa parse`: reads flags, reads and parses the file, prints text or JSON. |
 | `summarize` | func | Turns a parsed replay into a `parseOutput`, running the analysis if it is a 1v1 and cutting build orders at `--minutes`. |
-| `printText` | func | Prints the human-readable version. |
+| `printText` | func | Prints the human-readable version, with an `Opening:` line above each build order. |
 | `readReplayFile` | func | Reads a file, refusing anything over 8 MB without loading it in full. |
 | `parseInterspersed` | func | Lets flags come after the file name (`bwa parse x.rep --json`), which the `flag` package doesn't allow by itself. |
 
@@ -84,6 +84,24 @@ JSON. Used to inspect a replay by hand and to produce golden files.
 |---|---|---|
 | `runIngest` | func | Implements `bwa ingest`: checks flags (`--workers`, `--write-mode`, `--timeout`, `--force`, `--cpuprofile`, `--memprofile`), opens the database with one connection per worker, runs the pipeline under the profilers, prints the summary. |
 | `printSummary` | func | Prints the run summary: counts per outcome, wall time, replays/sec, and time spent in each stage. |
+
+### `eval.go`: `bwa eval --labels labels.csv --dir <dir>`
+
+Scores the opening classifier against hand labels. Needs no database.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `labelRow` | struct | One CSV row: file, player, label, and its line number. |
+| `evalSets` | variable | The accepted `--set` values: `all`, `tune`, `holdout`. |
+| `runEval` | func | Implements `bwa eval`: reads the labels, classifies each labeled player, reports rows it cannot score, prints the evaluation. |
+| `inEvalSet` | func | Whether a labeled file belongs to the chosen `--set`. |
+| `analyzedFile` | struct | The analysis of one labeled replay, or the error that prevented it. |
+| `analyzeFile` | func | Reads, parses, and analyzes one replay. Each file is analyzed once even when several rows name it. |
+| `findPlayer` | func | Finds a competitor by name, ignoring letter case. |
+| `readLabels` | func | Reads the CSV, skipping a `file,player,label` header and requiring three fields per row. |
+| `printEvaluation` | func | Prints overall and per-race accuracy and one confusion matrix per race. |
+| `confusionLabels` | func | The labels a race's matrix shows: its own in rule order, plus any other label that occurs. |
+| `formatScore` | func | A score as `85.0% (17 of 20)`. |
 
 ### `profile.go`: pprof profiles for `bwa ingest`
 
@@ -134,6 +152,11 @@ replay before each run, so it refuses to start without `--confirm-truncate`.
 | | `TestWriteBenchReport` | The report's tables and the speedup column. |
 | | `TestBenchUsage` | `bwa bench` refuses to run without a directory or `--confirm-truncate`. |
 | | `TestBenchAndProfiles` | A real `bwa bench` run, and `bwa ingest` writing both profiles. Needs `TEST_DATABASE_URL`. |
+| `eval_test.go` | `writeLabels` | Helper: writes a labels CSV to a temp dir. |
+| | `TestEvalUsage` | Flag errors and unreadable or malformed labels files. |
+| | `TestEvalNothingScorable` | Unknown labels and missing replays are reported by line; nothing scorable is an error. |
+| | `TestEvalSample` | A scored run on the screp sample: one right, one wrong, one unknown player. |
+| | `TestInEvalSet` | `tune` and `holdout` split every file; `all` keeps them all. |
 | `ingest_test.go` | `TestIngestAndMigrateUsage` | Bad flags and a missing `DATABASE_URL` give a usage error before any database work. |
 | | `TestMigrateAndIngest` | Runs the real `migrate` and `ingest` commands twice against a test database. Needs `TEST_DATABASE_URL`. |
 
@@ -210,8 +233,8 @@ The package comment only.
 |---|---|---|
 | `ErrNot1v1` | variable | Returned by `Analyze` for a game that fails the 1v1 filter. |
 | `Report` | struct | The analysis of one replay: matchup and one `PlayerReport` per competitor. |
-| `PlayerReport` | struct | One player: the player, the opponent's race, activity (APM and so on), and build order. |
-| `Analyze` | func | Runs everything for one replay. Applies the 1v1 filter first, because computer players share an ID and per-player results are only safe for two humans. |
+| `PlayerReport` | struct | One player: the player, the opponent's race, activity (APM and so on), build order, and opening. |
+| `Analyze` | func | Runs everything for one replay, including the opening classifier. Applies the 1v1 filter first, because computer players share an ID and per-player results are only safe for two humans. |
 | `Matchup` | func | Names a race pairing with the letters sorted, so both players share it: `TvZ`, never `ZvT`. |
 
 ### `activity.go`: APM, EAPM, redundancy
@@ -233,6 +256,48 @@ The package comment only.
 | `StartingWorkers` | constant | 4, the workers every race starts with. |
 | `WorkerBuildFrames` | constant | 300 frames, how long an SCV or Probe takes to build. |
 | `WorkersBefore` | func | Estimates the worker count just before a frame. Zerg counts drone orders; Terran and Protoss model the town hall as a one-at-a-time queue. |
+
+### `openings.go`: the opening labels
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Opening` | string type | A classifier label. |
+| `FourPool` to `Stargate`, and `Other` | constants | Every label, defined in this one file: 5 Zerg, 7 Terran, 9 Protoss, and `Other`. |
+| `openingsByRace` | variable | Each race's labels in rule order, then `Other`. Read-only. |
+| `OpeningsFor` | func | A copy of one race's labels in rule order. |
+| `ParseOpening` | func | Looks up a label by its exact name; used to check hand labels. |
+
+### `classify.go`: the opening rules
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ProxyShare` | constant | 0.4: a structure is a proxy past this share of the start-to-start distance. |
+| `ProxyGatewayBy` | constant | 2:30, the latest a proxy Gateway counts. |
+| `ProxyCannonBy` | constant | 4:00, the latest a proxy cannon counts (added; see `docs/progress.md`). |
+| `Placement` | struct | One effective build command with its position, for proxy checks. |
+| `OpeningInput` | struct | What the classifier looks at: race, build order, placements, both start locations. |
+| `never` | constant | The frame of an order that never happened; sorts after every real frame. |
+| `techStructures` | variable | Robotics Facility, Citadel of Adun, Stargate. |
+| `Classify` | func | Labels one player's opening; calls the race's rules. |
+| `classifyZerg`, `classifyTerran`, `classifyProtoss` | funcs | One `switch` per race: the rules in order, first match wins. |
+| `nth` | func | Frame of the nth order of a name, or `never`. |
+| `firstTech` | func | Frame and name of the first Protoss tech structure. |
+| `hasProxy` | func | Whether a structure was ordered as a proxy before a frame. |
+| `isProxy` | func | Whether a position is past the proxy distance. Exactly 40% is not a proxy. |
+| `distance` | func | Straight-line distance in pixels. |
+| `placements` | func | A player's effective build commands with positions, from the replay. |
+
+### `eval.go`: scoring the classifier
+
+| Name | Kind | What it does |
+|---|---|---|
+| `EvalCase` | struct | One labeled player: race, hand label, classifier label. |
+| `Score` | struct | Total and correct counts. |
+| `Score.Accuracy` | method | Correct over total, 0 when empty. |
+| `Evaluation` | struct | Overall score, score per race, and confusion counts per race. |
+| `Evaluate` | func | Scores a list of cases. |
+| `HoldoutPercent` | constant | 30: share of labeled files held out from tuning. |
+| `InHoldout` | func | Whether a file is in the held-out set, by a hash of its lower-cased name. |
 
 ### `units.go`: allowlists
 
@@ -258,6 +323,13 @@ The package comment only.
 | | `TestUntil` | Cutting a build order at a frame. |
 | | `TestMatchup` | Both race orders give the same matchup name. |
 | | `TestAnalyze` | `Analyze` accepts a 1v1 (with or without an observer) and refuses anything else. |
+| `classify_test.go` | `steps`, `repeat`, `seq`, `one` | Helpers that write a build order as a list of names. |
+| | `TestClassifyZerg`, `TestClassifyTerran`, `TestClassifyProtoss` | Every rule, rule-order conflicts, worker-count boundaries, the proxy boundary, and the proxy time limits. |
+| | `TestClassifyUnknownRace` | A race without rules is `Other`. |
+| | `TestOpeningLabels` | Every race ends with `Other`, no label repeats, `ParseOpening` round-trips. |
+| | `TestAnalyzeFillsOpening` | `Analyze` classifies both players using the opponent's start for proxies. |
+| `eval_test.go` | `TestEvaluate` | Overall and per-race scores and confusion counts. |
+| | `TestInHoldout` | The split ignores case and holds out about 30%. |
 | `bench_test.go` | `benchReplay` | Builds a synthetic busy 20-minute 1v1 for the benchmarks. |
 | | `BenchmarkPlayerActivity`, `BenchmarkBuildOrder`, `BenchmarkWorkersBefore`, `BenchmarkAnalyze` | Speed and allocations of each analysis function. Results are in `docs/benchmarks.md`. |
 
@@ -306,6 +378,7 @@ empty, as in CI.
 | `analyze_test.go` | `TestActivityMatchesLibrary` | Our APM, EAPM, and redundancy equal screp's on every sample. |
 | | `TestWorkerEstimateOnSample` | The worker estimate gives 9 Depot and 11 Barracks for the sample's Terran. |
 | | `TestAllowlistNamesExistInLibrary` | Every allowlist name exists in screp, so a typo can't silently drop a unit. |
+| | `TestOpeningsOnSample` | The sample's Zerg is 12 Hatch and its Terran 1 Rax FE. |
 
 ---
 
@@ -332,7 +405,7 @@ migrator, and the code that writes and reads replays.
 |---|---|---|
 | `Status` | string type | `StatusOK`, `StatusFailed`, or `StatusSkipped`. |
 | `Record` | struct | Everything stored for one file: hash, file name, status, reason, game details, matchup, players. Failed and skipped files get one too. |
-| `Player` | struct | One player row plus their build order and minute curve. |
+| `Player` | struct | One player row (including the opening label) plus their build order and minute curve. |
 | `BuildEvent` | struct | One build order step as stored. |
 | `Minute` | struct | One APM bucket as stored. |
 | `WriteMode` | string type | `WriteRows` (one `INSERT` per row, the slow baseline) or `WriteCopy` (`COPY`, one round trip). |

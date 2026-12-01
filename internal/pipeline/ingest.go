@@ -181,7 +181,7 @@ func toStorePlayer(pr analyze.PlayerReport) store.Player {
 		APM:          pr.Activity.APM,
 		EAPM:         pr.Activity.EAPM,
 		Redundancy:   pr.Activity.Redundancy,
-		// Opening stays empty until the M5 classifier fills it.
+		Opening:      string(pr.Opening),
 	}
 	for _, s := range pr.BuildOrder {
 		p.BuildOrder = append(p.BuildOrder, store.BuildEvent{Frame: s.Frame, Kind: string(s.Kind), Name: s.Name})
