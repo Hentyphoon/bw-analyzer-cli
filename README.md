@@ -5,10 +5,59 @@ extracts per-player metrics, stores them in PostgreSQL, and answers one
 question well: **what does this opponent open with against my race, and how
 often does it win?**
 
-Status: milestone M6 (REST API) built. The benchmark results (M4) wait on
-a large replay corpus and the classifier's accuracy (M5) on hand labels.
-Every command works: `parse`, `ingest`, `eval`, `serve`, `migrate`, and
-`bench`.
+Status: every milestone is built (M7, packaging, is the last). Two results
+are still to be measured: ingest throughput (M4) needs a large replay
+corpus, and classifier accuracy (M5) needs hand labels.
+
+## Quick start
+
+With Docker:
+
+```sh
+docker compose up --build       # Postgres, migrations, then the API on :8080
+curl -F file=@game.rep localhost:8080/replays
+curl 'localhost:8080/players/<name>/openings?vs=Z'
+```
+
+`make smoke` does exactly this with screp's public sample replay and checks
+every answer; CI runs it on each push.
+
+Without Docker (Go 1.25+ and PostgreSQL 16+):
+
+```sh
+make build
+export DATABASE_URL=postgres://bwa:bwa@localhost:5432/bwa?sslmode=disable
+bin/bwa migrate
+bin/bwa ingest <dir of .rep files>
+bin/bwa serve
+```
+
+## How it works
+
+```
+bwa ingest <dir>:  walk dir -> channel (2 x workers) -> N workers -> Postgres
+POST /replays:     request goroutine (semaphore, 429 when full) -------^
+each replay:       read (8 MB cap) -> sha256 -> skip if stored -> parse (screp)
+                   -> 1v1 filter -> analyze (APM, EAPM, build order, opening)
+                   -> save in one transaction (COPY for the event rows)
+```
+
+One binary, `bwa`, with subcommands. `internal/replay` holds the domain
+types; `internal/parser` is the only package that uses the replay library
+(`icza/screp`) and `internal/store` the only one that uses the database
+driver (`pgx`); `internal/analyze` is pure functions; `internal/pipeline`
+runs the bounded worker pool; `internal/api` serves HTTP on the standard
+library. Design and data findings: [docs/architecture.md](docs/architecture.md).
+A file-by-file map: [docs/code-guide.md](docs/code-guide.md).
+
+## Benchmarks
+
+Not measured yet: the throughput table waits on a 10,000-replay corpus and
+the classifier score on hand labels. The tooling is in place
+(`make bench CORPUS=<dir>`, `bwa eval --set holdout`), and the analysis
+micro-benchmarks are recorded. Every figure, with its command and hardware,
+goes in [docs/benchmarks.md](docs/benchmarks.md); none appears here until a
+run produces it.
 
 ## Usage
 
@@ -208,15 +257,22 @@ sometimes unknown.
 
 ## Development
 
-Requires Go 1.25+ (the minimum set by screp), Docker (for Postgres), and
-`golangci-lint` v2.
+Requires Go 1.25+ (the minimum set by screp), Docker (for Postgres and
+the image), and `golangci-lint` v2.
 
 ```sh
 make build        # bin/bwa
 make test         # go test -race ./...  (use RACE= without a C compiler)
 make lint         # go vet + golangci-lint
-make db-up        # start Postgres 16 via docker compose
+make db-up        # start only Postgres 16 via docker compose
+make smoke        # build the image, run the stack, upload and query a replay
 ```
+
+The image is a two-stage build: the Go toolchain compiles a static binary
+(`CGO_ENABLED=0`), which is copied alone into `distroless/static` running
+as a non-root user. `docker compose up` starts Postgres, runs `bwa migrate`
+once, then starts `bwa serve`; on `docker compose stop` the server gets
+SIGTERM and drains requests for up to 10 seconds.
 
 Configuration: `DATABASE_URL` (defaults to the compose database in the
 Makefile); everything else is a flag.

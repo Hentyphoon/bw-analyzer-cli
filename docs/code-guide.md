@@ -661,9 +661,12 @@ error is `{"error": "..."}` with a matching status.
 
 | File | What it is |
 |---|---|
-| `Makefile` | `build`, `test`, `vet`, `lint`, `db-up`, `db-down`, `migrate`, `bench` (`make bench CORPUS=<dir>`; deletes stored replays), `clean`. `RACE=` turns off the race detector on machines without a C compiler. |
-| `docker-compose.yml` | Postgres 16 for local development. |
-| `.github/workflows/ci.yml` | CI on every push: build, vet, golangci-lint, and `go test -race` against a Postgres service. |
+| `Makefile` | `build`, `test`, `vet`, `lint`, `db-up`, `db-down`, `migrate`, `bench` (`make bench CORPUS=<dir>`; deletes stored replays), `smoke` (Docker end-to-end check), `clean`. `RACE=` turns off the race detector on machines without a C compiler. |
+| `Dockerfile` | Two stages: build a static `bwa` with Go, copy it alone into `distroless/static:nonroot`. Default command `serve --addr :8080`. |
+| `.dockerignore` | Keeps `.git`, `testdata`, `bin`, and docs out of the build context. |
+| `docker-compose.yml` | `postgres`; `migrate`, which runs once; and `app`, which serves on :8080 after migrate succeeds. `make db-up` starts only `postgres`. |
+| `scripts/smoke.sh` | `make smoke`: brings the stack up, uploads screp's public sample (201, then 200), rejects a non-replay (422), checks the scouting report and matchup stats, tears down. |
+| `.github/workflows/ci.yml` | CI on every push: a `test` job (build, vet, golangci-lint, `go test -race` against a Postgres service) and a `smoke` job (`make smoke`). |
 | `go.mod`, `go.sum` | Module definition and dependency checksums. |
 | `.gitattributes` | LF line endings; `.rep` files treated as binary. |
 | `PLAN.md` | The spec. |
