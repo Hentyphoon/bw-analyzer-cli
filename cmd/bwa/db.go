@@ -15,8 +15,10 @@ import (
 // databaseURLEnv is the only configuration read from the environment.
 const databaseURLEnv = "DATABASE_URL"
 
+// errNoDatabaseURL is returned when DATABASE_URL is empty or unset.
 var errNoDatabaseURL = errors.New(databaseURLEnv + " is not set")
 
+// databaseURL returns the connection string from DATABASE_URL.
 func databaseURL() (string, error) {
 	url := os.Getenv(databaseURLEnv)
 	if url == "" {
@@ -31,6 +33,8 @@ func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
+// runMigrate implements bwa migrate: it applies pending schema migrations
+// and prints the name of each one it applied.
 func runMigrate(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)

@@ -9,6 +9,7 @@ import (
 	"github.com/Hentyphoon/bw-analyzer-cli/internal/replay"
 )
 
+// zerg and terran are the two players of the hand-built test games.
 var (
 	zerg   = replay.Player{ID: 0, Race: replay.Zerg, Team: 1, Human: true}
 	terran = replay.Player{ID: 1, Race: replay.Terran, Team: 2, Human: true}
@@ -19,23 +20,29 @@ func tile(x, y int) *replay.Point {
 	return &replay.Point{X: x * 32, Y: y * 32}
 }
 
+// build returns an effective build command for a structure at pos.
 func build(f replay.Frame, pid byte, name string, pos *replay.Point) replay.ProductionCmd {
 	return replay.ProductionCmd{Frame: f, PlayerID: pid, Kind: replay.KindBuild, Name: name, Pos: pos, Effective: true}
 }
 
+// prod returns an effective production command with no position.
 func prod(f replay.Frame, pid byte, kind replay.ProductionKind, name string) replay.ProductionCmd {
 	return replay.ProductionCmd{Frame: f, PlayerID: pid, Kind: kind, Name: name, Effective: true}
 }
 
+// ineffective returns pc marked ineffective.
 func ineffective(pc replay.ProductionCmd) replay.ProductionCmd {
 	pc.Effective = false
 	return pc
 }
 
+// step returns a build order step, for writing expected results.
 func step(f replay.Frame, kind StepKind, name string) BuildStep {
 	return BuildStep{Frame: f, Kind: kind, Name: name}
 }
 
+// TestBuildOrder checks each de-noising rule: ineffective and off-allowlist
+// orders, repeated and replaced structures, research spam, and units.
 func TestBuildOrder(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -217,6 +224,8 @@ func TestBuildOrder(t *testing.T) {
 	}
 }
 
+// TestWorkersBefore checks the Zerg count: four starting workers plus every
+// drone ordered before the frame, and no other units.
 func TestWorkersBefore(t *testing.T) {
 	steps := []BuildStep{
 		step(at(0, 1), Unit, "Drone"),
@@ -330,6 +339,7 @@ func TestWorkersBeforeQueue(t *testing.T) {
 	}
 }
 
+// TestUntil checks that Until keeps only steps ordered before the frame.
 func TestUntil(t *testing.T) {
 	steps := []BuildStep{step(10, Unit, "SCV"), step(20, Unit, "SCV"), step(30, Unit, "SCV")}
 	tests := []struct {
@@ -343,6 +353,8 @@ func TestUntil(t *testing.T) {
 	}
 }
 
+// TestMatchup checks that either order of two races gives the same
+// alphabetical matchup name.
 func TestMatchup(t *testing.T) {
 	tests := []struct {
 		a, b replay.Race
@@ -363,6 +375,8 @@ func TestMatchup(t *testing.T) {
 	}
 }
 
+// TestAnalyze checks that Analyze accepts a 1v1 (with or without an
+// observer) and refuses anything else with ErrNot1v1.
 func TestAnalyze(t *testing.T) {
 	obs := replay.Player{ID: 2, Race: replay.Protoss, Team: 3, Human: true, Observer: true}
 	tests := []struct {

@@ -9,6 +9,7 @@ Go CLI (`bwa`) and HTTP service that ingests StarCraft: Brood War replays into P
 - `docs/benchmarks.md` is a template with empty cells. Fill it in place from real runs and keep its sections.
 - `docs/goals.md` says why the project exists and which claims it has to back with evidence. Read it once at the start, and again before benchmark, evaluation, or documentation work.
 - `docs/decisions.md` records why the plan is the way it is. Read it before changing an approach, and append to it when you make a new decision.
+- `docs/code-guide.md` maps every file and every function and type in it. Update its rows in the same commit whenever you add, rename, or remove one.
 - If this file and `PLAN.md` disagree, follow `PLAN.md` and tell the owner.
 - This file was written from `PLAN.md` before the code existed. A line that doesn't match the current code (a command, a path, a flag) may describe a later step. Leave it as written; don't "fix" it to match today's state. The exception is a rule the owner has since changed in conversation, which is recorded in `docs/decisions.md`.
 

@@ -153,4 +153,6 @@ Then generate golden files with
 `go test ./cmd/bwa -run TestParseGolden -update`.
 
 Design notes and findings about the replay data are in
-[docs/architecture.md](docs/architecture.md).
+[docs/architecture.md](docs/architecture.md). A file-by-file map of the
+code, with every function and type, is in
+[docs/code-guide.md](docs/code-guide.md).

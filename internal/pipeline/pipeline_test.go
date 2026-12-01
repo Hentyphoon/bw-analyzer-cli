@@ -29,6 +29,8 @@ func mixedDir(t *testing.T) string {
 	return dir
 }
 
+// TestRunRecordsEveryOutcome ingests the mixed directory with 1 and 4
+// workers and checks the counts and the stored reason for each outcome.
 func TestRunRecordsEveryOutcome(t *testing.T) {
 	for _, workers := range []int{1, 4} {
 		t.Run(fmt.Sprintf("%d workers", workers), func(t *testing.T) {
@@ -67,6 +69,8 @@ func TestRunRecordsEveryOutcome(t *testing.T) {
 	}
 }
 
+// TestRunTwiceWritesNothingNew checks that a second run counts every file as
+// a duplicate and saves nothing.
 func TestRunTwiceWritesNothingNew(t *testing.T) {
 	fs := newFakeStore()
 	dir := mixedDir(t)
@@ -88,6 +92,8 @@ func TestRunTwiceWritesNothingNew(t *testing.T) {
 	}
 }
 
+// TestRunForceReplaces checks that Force re-ingests every file and saves
+// with replace set.
 func TestRunForceReplaces(t *testing.T) {
 	fs := newFakeStore()
 	dir := mixedDir(t)
@@ -110,6 +116,8 @@ func TestRunForceReplaces(t *testing.T) {
 	}
 }
 
+// TestRunWriteModeIsPassedThrough checks that the configured write mode
+// reaches Store.Save.
 func TestRunWriteModeIsPassedThrough(t *testing.T) {
 	for _, mode := range []store.WriteMode{store.WriteRows, store.WriteCopy} {
 		fs := newFakeStore()
@@ -124,6 +132,8 @@ func TestRunWriteModeIsPassedThrough(t *testing.T) {
 	}
 }
 
+// TestRunStopsOnFatalStoreError checks that a database error stops the run,
+// is returned, and is not reported as an interruption.
 func TestRunStopsOnFatalStoreError(t *testing.T) {
 	fs := newFakeStore()
 	fs.saveErr = errors.New("connection refused")
@@ -136,6 +146,8 @@ func TestRunStopsOnFatalStoreError(t *testing.T) {
 	}
 }
 
+// TestRunMissingDirectory checks that a directory that does not exist is a
+// fatal error.
 func TestRunMissingDirectory(t *testing.T) {
 	_, err := New(&fakeParser{}, newFakeStore(), quietLog(), Config{}).Run(context.Background(), "does-not-exist")
 	if err == nil {
@@ -200,6 +212,8 @@ func TestRunCancelFinishesReplayInHand(t *testing.T) {
 	}
 }
 
+// TestIngestBytes checks the upload path: a new replay, the same bytes
+// again, an unparseable file, a 2v2, and an oversized file.
 func TestIngestBytes(t *testing.T) {
 	ctx := context.Background()
 	fs := newFakeStore()
@@ -228,6 +242,8 @@ func TestIngestBytes(t *testing.T) {
 	}
 }
 
+// TestSummaryRate checks that replays/sec leaves duplicates out and is 0
+// when no time has passed.
 func TestSummaryRate(t *testing.T) {
 	tests := []struct {
 		sum  Summary

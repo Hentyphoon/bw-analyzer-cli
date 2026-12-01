@@ -1,0 +1,461 @@
+# Code guide
+
+A file-by-file map of the code: what each file is for and what every
+function and type in it does. It describes the code as of M3. Keep it
+current: when a file, function, or type is added, renamed, or removed,
+update its row here in the same commit.
+
+For why the code is shaped this way, see `docs/architecture.md` and
+`docs/decisions.md`. For the plan, see `PLAN.md`.
+
+## How the pieces fit
+
+```
+cmd/bwa            the bwa binary: reads flags, calls into internal/, prints results
+  │
+  ├─ internal/pipeline   concurrent ingest: walks a directory, runs N workers
+  │     │
+  │     ├─ internal/parser    replay bytes  → replay.Replay   (only place screp is used)
+  │     ├─ internal/analyze   replay.Replay → metrics and build orders (pure, no I/O)
+  │     └─ internal/store     records → PostgreSQL            (only place pgx is used)
+  │
+  └─ internal/replay     domain types shared by everything; imports nothing internal
+
+migrations/        SQL schema files, embedded into the binary
+```
+
+One replay's path through `bwa ingest`: `pipeline` reads the file and
+hashes it, asks `store` whether that hash is already saved, calls
+`parser` to decode it, applies the 1v1 filter from `replay`, calls
+`analyze` for metrics, and hands the result to `store` to save in one
+transaction.
+
+A good reading order for someone new: `internal/replay`, then
+`internal/analyze`, `internal/parser`, `internal/store`,
+`internal/pipeline`, and finally `cmd/bwa`.
+
+Unexported (lowercase) names are private to their package. They are
+listed here anyway, because that is where most of the logic lives.
+
+---
+
+## `cmd/bwa`: the command-line program
+
+Package `main`. The only package that prints to stdout. Every
+subcommand is a function `run<Name>(args, stdout, stderr) int` that
+parses its own flags and returns an exit code: 0 ok, 1 fatal, 2 usage
+error. Taking the output streams as parameters lets tests run commands
+and inspect their output.
+
+### `main.go`: subcommand dispatch
+
+| Name | Kind | What it does |
+|---|---|---|
+| `exitOK`, `exitFatal`, `exitUsage` | constants | The three exit codes: 0, 1, 2. |
+| `command` | struct | One subcommand: its name, a one-line summary, and its run function. |
+| `commands` | variable | The list of all subcommands: `parse`, `ingest`, `eval`, `serve`, `migrate`. |
+| `main` | func | Entry point. Calls `run` with the real arguments and exits with its code. |
+| `run` | func | Looks at the first argument and calls the matching subcommand, or prints help or an error. |
+| `usage` | func | Prints the list of subcommands. |
+| `notImplemented` | func | Returns a placeholder run function for `eval` and `serve`, which come in M5 and M6. |
+| `printf` | func | `fmt.Fprintf` that deliberately ignores write errors to the terminal. |
+| `sprintf` | func | `fmt.Sprintf`, named to match `printf`. |
+
+### `parse.go`: `bwa parse <file>`
+
+Prints one replay's summary, players, APM, and build orders as text or
+JSON. Used to inspect a replay by hand and to produce golden files.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `parseOutput` | struct | The `--json` output and golden-file format: file, map, version, duration, matchup or skip reason, players. |
+| `playerOutput` | struct | One player in that output: the parsed player, command counts, and (for 1v1 players) their analysis. |
+| `playerAnalysis` | struct | One player's APM, EAPM, redundancy, per-minute curve, and build order. |
+| `stepOutput` | struct | One build order step plus its time as `m:ss`. |
+| `runParse` | func | Implements `bwa parse`: reads flags, reads and parses the file, prints text or JSON. |
+| `summarize` | func | Turns a parsed replay into a `parseOutput`, running the analysis if it is a 1v1 and cutting build orders at `--minutes`. |
+| `printText` | func | Prints the human-readable version. |
+| `readReplayFile` | func | Reads a file, refusing anything over 8 MB without loading it in full. |
+| `parseInterspersed` | func | Lets flags come after the file name (`bwa parse x.rep --json`), which the `flag` package doesn't allow by itself. |
+
+### `ingest.go`: `bwa ingest <dir>`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `runIngest` | func | Implements `bwa ingest`: checks flags (`--workers`, `--write-mode`, `--timeout`, `--force`), opens the database with one connection per worker, runs the pipeline, prints the summary. |
+| `printSummary` | func | Prints the run summary: counts per outcome, wall time, replays/sec, and time spent in each stage. |
+
+### `db.go`: database setup shared by commands, and `bwa migrate`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `databaseURLEnv` | constant | `"DATABASE_URL"`, the only setting read from the environment. |
+| `errNoDatabaseURL` | variable | The error when `DATABASE_URL` is not set. |
+| `databaseURL` | func | Returns the value of `DATABASE_URL`, or that error. |
+| `signalContext` | func | Returns a context that is cancelled on Ctrl-C or SIGTERM. Long-running commands use it so they can stop cleanly. |
+| `runMigrate` | func | Implements `bwa migrate`: applies pending migrations and prints each one applied. |
+
+### Tests in `cmd/bwa`
+
+| File | Name | What it checks |
+|---|---|---|
+| `main_test.go` | `TestRunDispatch` | Each argument reaches the right subcommand, help, or error, with the right exit code. |
+| | `TestUsageListsEveryCommand` | The help text mentions every subcommand. |
+| `parse_test.go` | `update` | The `-update` flag: rewrite golden files instead of comparing. |
+| | `requireSample` | Helper: skips the test when the screp sample replay is missing. |
+| | `TestParseGolden` | `bwa parse --json` output for every sample replay matches its golden file. |
+| | `TestParseBuildOrderMinutes` | `--minutes 5` cuts build orders at five minutes; `--minutes 0` keeps the whole game. |
+| | `cliCase`, `runCLICases` | Helper: one command line and the output it should produce, and a loop that runs them. |
+| | `TestParseSampleOutput` | Specific lines of `bwa parse` output on the screp sample. |
+| | `TestParseCommand` | Usage errors, a missing or garbage file, and the 8 MB cap. Runs without sample replays. |
+| `ingest_test.go` | `TestIngestAndMigrateUsage` | Bad flags and a missing `DATABASE_URL` give a usage error before any database work. |
+| | `TestMigrateAndIngest` | Runs the real `migrate` and `ingest` commands twice against a test database. Needs `TEST_DATABASE_URL`. |
+
+---
+
+## `internal/replay`: domain types
+
+The shared vocabulary of the project. Imports no other package of the
+project, and nothing from screp or pgx, so every other package can
+depend on it.
+
+### `replay.go`: the replay model
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Replay` | struct | One parsed replay: hash, file name, map, version, game type, length in frames, start time, players, every action, every production command, and the count of commands that failed to parse. |
+| `Race` | string type | `Terran` (`"T"`), `Protoss` (`"P"`), `Zerg` (`"Z"`), or `RaceUnknown` (`"?"`). |
+| `Result` | string type | `Win`, `Loss`, or `ResultUnknown`. |
+| `Point` | struct | A map position in pixels (one tile is 32 pixels). |
+| `Player` | struct | One participant: in-game ID, name, race, team, whether human, whether observer, result, start position. |
+| `Action` | struct | One command a player issued: frame, player ID, and whether screp counts it as effective. Used for APM. |
+| `ProductionKind` | string type | What a production command orders: build, train, unit morph, building morph, tech, or upgrade. |
+| `ProductionCmd` | struct | A command that orders a structure, unit, tech, or upgrade. Records the order, not whether it finished. |
+| `MaxFileSize` | constant | 8 MB, the largest replay file accepted. |
+| `ErrTooLarge` | variable | The error for a file over `MaxFileSize`. |
+| `ContentHash` | func | SHA-256 of the file bytes as hex. A replay's identity. |
+
+### `frame.go`: game time
+
+Brood War counts time in frames (42 ms each at Fastest speed). Every
+conversion between frames and real time goes through this file.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Frame` | int32 type | A game frame. |
+| `FrameDuration` | constant | 42 ms. |
+| `FramesPerMinute` | constant | Whole frames in one game minute (1428). |
+| `FrameAt` | func | The first frame at or after a duration. |
+| `Frame.Duration` | method | Game time at this frame. |
+| `Frame.Seconds` | method | Game time in seconds. |
+| `Frame.Minute` | method | The whole minute this frame falls in, from 0. |
+| `Frame.Minutes` | method | Game time in fractional minutes. |
+| `Frame.String` | method | Formats as `m:ss`, or `h:mm:ss` past an hour. |
+
+### `filter.go`: the 1v1 filter
+
+| Name | Kind | What it does |
+|---|---|---|
+| `MinDuration` | constant | 2 minutes, the shortest game kept. |
+| `Replay.SkipReason` | method | Returns `""` for a 1v1 between two humans on different teams with known races lasting at least 2 minutes; otherwise a short reason such as `"not 1v1: 3 non-observer players"`. |
+| `Replay.Competitors` | method | The players who are not observers. |
+
+### `replay_test.go`
+
+`TestFrameConversions`, `TestFrameMinute`, and `TestFrameAt` check the
+frame helpers at their edges. `TestSkipReason` checks every reason the
+filter gives. `TestContentHash` checks the hash against a known value.
+
+---
+
+## `internal/analyze`: metrics and build orders
+
+Pure functions: they take `replay` types and return results, with no
+file, network, or database access. That makes them easy to test with
+hand-built games.
+
+### `doc.go`
+
+The package comment only.
+
+### `analyze.go`: the entry point
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ErrNot1v1` | variable | Returned by `Analyze` for a game that fails the 1v1 filter. |
+| `Report` | struct | The analysis of one replay: matchup and one `PlayerReport` per competitor. |
+| `PlayerReport` | struct | One player: the player, the opponent's race, activity (APM and so on), and build order. |
+| `Analyze` | func | Runs everything for one replay. Applies the 1v1 filter first, because computer players share an ID and per-player results are only safe for two humans. |
+| `Matchup` | func | Names a race pairing with the letters sorted, so both players share it: `TvZ`, never `ZvT`. |
+
+### `activity.go`: APM, EAPM, redundancy
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Activity` | struct | One player's totals, APM, EAPM, redundancy, and per-minute buckets. |
+| `Minute` | struct | Action and effective-action counts for one game minute. |
+| `PlayerActivity` | func | Computes `Activity` for one player in one loop over the actions. APM divides by minutes up to the player's last command, matching screp. |
+
+### `buildorder.go`: build orders and the worker estimate
+
+| Name | Kind | What it does |
+|---|---|---|
+| `BuildStep` | struct | One build order entry: frame, kind, name. Something ordered, not necessarily finished. |
+| `RepeatWindow` | constant | 10 seconds: how close two matching orders must be to count as a repeat. |
+| `BuildOrder` | func | Builds a player's de-noised build order: drops ineffective and off-allowlist orders, collapses repeated structures and research spam, keeps the later order when a structure is replaced on the same spot. |
+| `Until` | func | The steps ordered before a given frame. Used to cut a build order at N minutes. |
+| `StartingWorkers` | constant | 4, the workers every race starts with. |
+| `WorkerBuildFrames` | constant | 300 frames, how long an SCV or Probe takes to build. |
+| `WorkersBefore` | func | Estimates the worker count just before a frame. Zerg counts drone orders; Terran and Protoss model the town hall as a one-at-a-time queue. |
+
+### `units.go`: allowlists
+
+| Name | Kind | What it does |
+|---|---|---|
+| `StepKind` | string type | `Structure`, `Unit`, or `Research`. |
+| `allowed` | variable | Per race, every name a player can order and its kind. Names not listed are dropped from build orders. Read-only after startup, so safe to share between goroutines. |
+| `workerNames` | variable | `SCV`, `Probe`, `Drone`. |
+| `kinds` | func | Builds one race's allowlist from its three name lists. |
+| `kindOf` | func | Looks up a name's kind for a race, and whether it is allowed at all. |
+| `AllowedNames` | func | The sorted allowlist for a race. Exists so a test in `internal/parser` can check every name against screp. |
+
+### Tests in `internal/analyze`
+
+| File | Name | What it checks |
+|---|---|---|
+| `activity_test.go` | `at`, `act` | Helpers: a frame from minutes and seconds; one action. |
+| | `TestPlayerActivity` | Counts, APM, EAPM, redundancy, and the minute curve on hand-built games. |
+| `buildorder_test.go` | `zerg`, `terran`, `tile`, `build`, `prod`, `ineffective`, `step` | Helpers for building test games and expected results. |
+| | `TestBuildOrder` | Each de-noising rule, one case per rule. |
+| | `TestWorkersBefore` | The Zerg worker count. |
+| | `TestWorkersBeforeQueue` | The one-at-a-time queue for SCVs and Probes. |
+| | `TestUntil` | Cutting a build order at a frame. |
+| | `TestMatchup` | Both race orders give the same matchup name. |
+| | `TestAnalyze` | `Analyze` accepts a 1v1 (with or without an observer) and refuses anything else. |
+
+---
+
+## `internal/parser`: decoding replay files
+
+The only package that imports screp. It converts screp's types into
+`replay` types, so the rest of the code never sees screp.
+
+### `parser.go`
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Parser` | interface | `Parse(data []byte) (*replay.Replay, error)`. The pipeline depends on this, so tests can pass in a fake. |
+| `ErrInvalid` | variable | Wrapped by every error for input that is not a readable replay. |
+| `Screp` | struct | The real `Parser`, backed by screp. Has no fields; `Screp{}` is ready to use and safe to share. |
+| `screpConfig` | func | Tells screp what to decode (commands and map data) and silences its log output. |
+| `Screp.Parse` | method | Decodes the bytes, calls screp's `Compute` (which fills in winners, teams, and effectiveness), and converts the result. A `recover` turns any panic into an error. |
+| `convert` | func | Maps screp's replay onto `replay.Replay`: header fields, players, every player command as an `Action`, and production commands. |
+| `production` | func | Converts the command types that order something (build, train, morph, tech, upgrade) into a `ProductionCmd`. Converts build positions from tiles to pixels. |
+| `unitName` | func | A unit's name, or `""` if screp gave none. |
+| `race` | func | Converts screp's race to `replay.Race`. |
+| `raceFromBuilds` | func | The race of a player's first structure order. Used when the header race is not T, P, or Z (such as Random). |
+| `markNonBuildersAsObservers` | func | Marks humans who never ordered a structure as observers, because screp doesn't detect observers in every game type. Leaves computers alone, and changes nothing if fewer than two players would remain. |
+| `result` | func | Win, loss, or unknown for one player, from screp's winning team. |
+| `mapName` | func | The full map name, preferring map data over the 26-byte header copy and stripping color control characters. |
+
+### Tests in `internal/parser`
+
+These read real replays from `testdata/replays/` and skip when it is
+empty, as in CI.
+
+| File | Name | What it checks |
+|---|---|---|
+| `parser_test.go` | `sampleFile`, `readSample` | The screp sample replay's path, and a helper that reads it or skips. |
+| | `TestParseInvalidInput` | Empty, garbage, and truncated input returns an error wrapping `ErrInvalid`. |
+| | `TestParseAllSampleReplays` | Every sample replay parses. |
+| | `TestActionCountsMatchLibrary` | The adapter keeps exactly the commands screp counts for APM and EAPM. |
+| | `TestParseSample` | Hand-checked facts about the screp sample: map, players, races, winner. |
+| | `TestRaceFromBuilds` | The fallback race comes from the player's own first structure. |
+| | `TestRandomRaceRecordedAsPlayed` | A Random header race is recorded as the race played. |
+| | `TestMarkNonBuildersAsObservers` | Which players become observers. |
+| | `TestObserverInTopVsBottomGame` | An idle human added to a ShieldBattery game doesn't stop it counting as a 1v1. |
+| `analyze_test.go` | `TestActivityMatchesLibrary` | Our APM, EAPM, and redundancy equal screp's on every sample. |
+| | `TestWorkerEstimateOnSample` | The worker estimate gives 9 Depot and 11 Barracks for the sample's Terran. |
+| | `TestAllowlistNamesExistInLibrary` | Every allowlist name exists in screp, so a typo can't silently drop a unit. |
+
+---
+
+## `internal/store`: PostgreSQL
+
+The only package that imports pgx. Holds the connection pool, the
+migrator, and the code that writes and reads replays.
+
+### `store.go`: the connection pool
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Store` | struct | Wraps a pgx connection pool. Safe to share between all ingest workers. |
+| `Open` | func | Connects, sets the pool size, and checks the connection with a ping. |
+| `Store.Close` | method | Closes every connection. |
+| `Store.Ping` | method | Checks the database is reachable. |
+| `Store.MaxConns` | method | The pool size. |
+
+### `record.go`: what gets stored
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Status` | string type | `StatusOK`, `StatusFailed`, or `StatusSkipped`. |
+| `Record` | struct | Everything stored for one file: hash, file name, status, reason, game details, matchup, players. Failed and skipped files get one too. |
+| `Player` | struct | One player row plus their build order and minute curve. |
+| `BuildEvent` | struct | One build order step as stored. |
+| `Minute` | struct | One APM bucket as stored. |
+| `WriteMode` | string type | `WriteRows` (one `INSERT` per row, the slow baseline) or `WriteCopy` (`COPY`, one round trip). |
+| `ParseWriteMode` | func | Checks a `--write-mode` value. |
+
+### `write.go`: saving
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ErrDuplicate` | variable | Returned by `Save` when the hash is already stored. |
+| `Store.HasHash` | method | Whether a replay with this hash is stored. |
+| `Store.Save` | method | Writes one replay and everything under it in one transaction. With `replace`, deletes the old copy first. |
+| `insertReplay` | func | Inserts the `replays` row; returns `ErrDuplicate` if another worker stored the same hash first. |
+| `insertPlayer` | func | Inserts one `players` row. |
+| `writeEvents` | func | Writes a player's build events and APM minutes, with `COPY` or row by row depending on the write mode. |
+| `Counts` | struct | Row counts per table and per status. |
+| `Store.Counts` | method | Returns those counts. Tests use it to check that a second ingest adds nothing. |
+
+### `read.go`: reading back
+
+| Name | Kind | What it does |
+|---|---|---|
+| `ErrNotFound` | variable | No replay with that ID or hash. |
+| `Store.LoadReplay` | method | Reads back everything `Save` wrote for one replay. |
+| `loadBuildOrder` | func | One player's build events, in order. |
+| `loadMinutes` | func | One player's APM curve, in order. |
+| `deref` | func | A nullable text column as a string. |
+| `Store.IDByHash` | method | The ID of the replay with this hash. The pipeline's duplicate check. |
+
+### `migrate.go`: the migrator
+
+| Name | Kind | What it does |
+|---|---|---|
+| `migrateLockID` | constant | Key for a Postgres advisory lock, so two `bwa migrate` runs can't apply the same file twice. |
+| `Store.Migrate` | method | Applies every embedded `.sql` file not yet recorded in `schema_migrations`, in name order, in one transaction. |
+| `appliedVersions` | func | The migrations already recorded. |
+
+### `storetest/storetest.go`: test helper package
+
+Used by integration tests in other packages. Each test gets its own
+Postgres schema so tests can run in parallel against one database.
+
+| Name | Kind | What it does |
+|---|---|---|
+| `EnvVar` | constant | `"TEST_DATABASE_URL"`. |
+| `Open` | func | A migrated `Store` in a fresh schema named after the test; closed when the test ends. |
+| `OpenURL` | func | `Open` without migrations; also returns the connection string. |
+| `RequireDB` | func | Skips the test unless `TEST_DATABASE_URL` is set. |
+| `lookupEnv` | func | Reads `TEST_DATABASE_URL` or skips. |
+| `schemaName` | func | Turns a test name into a valid schema name. |
+
+### `store_test.go`
+
+Needs `TEST_DATABASE_URL`. `okRecord` builds a sample record.
+`TestMigrateIsIdempotent` checks a second migrate does nothing.
+`TestSaveAndLoad` saves ok, failed, and skipped records in both write
+modes and reads them back unchanged. `TestSaveDuplicateAndReplace`
+checks `ErrDuplicate` and `--force` replacement. `TestParseWriteMode`
+checks flag values.
+
+---
+
+## `internal/pipeline`: concurrent ingest
+
+Runs `bwa ingest`: one producer goroutine walks the directory and sends
+file paths into a buffered channel; N worker goroutines take paths and
+process one replay each. See `docs/architecture.md` for the shutdown
+sequence step by step.
+
+### `pipeline.go`: running a batch
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Store` | interface | The two store methods the pipeline needs (`IDByHash`, `Save`). The real `*store.Store` satisfies it; tests use a fake. |
+| `Config` | struct | Worker count, write mode, per-replay database timeout, and force. |
+| `Ingester` | struct | Holds the parser, store, logger, and config. Shared by every worker and, in M6, by HTTP uploads. |
+| `New` | func | Creates an `Ingester`, filling in defaults (NumCPU workers, 30 s timeout, `copy` writes). |
+| `Ingester.Workers` | method | The worker count after defaults. |
+| `Ingester.Run` | method | Ingests a whole directory: starts the producer and workers in an errgroup, waits for them, returns the summary. Ctrl-C gives a summary marked interrupted; a database error stops the run. |
+
+### `ingest.go`: one replay
+
+| Name | Kind | What it does |
+|---|---|---|
+| `Result` | struct | The outcome for one replay: ID, status, reason, or duplicate. |
+| `Ingester.IngestBytes` | method | Ingests one replay already in memory. The entry point for M6 uploads. |
+| `Ingester.ingestFile` | method | What a worker does with one path: read and hash, then `ingest`. |
+| `readFile` | func | Reads a file and hashes it. An oversized file is hashed by streaming, never loaded. |
+| `Ingester.ingest` | method | The shared per-replay steps: duplicate check, parse and analyze (`build`), save, count the outcome. |
+| `Ingester.build` | method | Parses, filters, and analyzes into a `Record`. A panic here becomes a failed record. No database access. |
+| `toStorePlayer` | func | Converts one player's analysis into the store's shape. |
+| `Ingester.dbContext` | method | A context for one replay's database work that ignores Ctrl-C but times out, so a save in progress finishes. |
+| `Ingester.lookup` | method | Duplicate check by hash; 0 means not stored. |
+| `Ingester.save` | method | Saves a record on that context. |
+| `walk` | func | The producer: walks the directory and sends each `.rep` path, blocking when the channel is full and stopping on cancellation. |
+| `isReplay` | func | Whether a path ends in `.rep`, in any case. |
+
+### `stats.go`: counting
+
+| Name | Kind | What it does |
+|---|---|---|
+| `stats` | struct | Atomic counters shared by all workers: files seen, ok, failed, skipped, duplicates, and time per stage. |
+| `Summary` | struct | The finished run's numbers. |
+| `Summary.Ingested` | method | Replays written: ok + failed + skipped. |
+| `Summary.ReplaysPerSecond` | method | `Ingested` divided by wall time. |
+| `stats.summary` | method | Reads every counter into a `Summary`. |
+
+### Tests in `internal/pipeline`
+
+| File | Name | What it checks |
+|---|---|---|
+| `fakes_test.go` | `fakeParser` | Fake parser that picks the outcome from the file's first bytes: `ok`, `2v2`, `bad`, `panic`, or `block` (waits until a test releases it). |
+| | `fakeReplay` | Builds a 10-minute game with n players. |
+| | `fakeStore`, `saveCall`, `newFakeStore` | In-memory store that records every `Save` call. |
+| | `writeFiles`, `quietLog` | Helpers: create test files; a logger that discards output. |
+| `pipeline_test.go` | `mixedDir` | A directory with every outcome, a subdirectory, an upper-case `.REP`, and a non-replay file. |
+| | `TestRunRecordsEveryOutcome` | Every outcome is counted and stored with its reason, with 1 and 4 workers. |
+| | `TestRunTwiceWritesNothingNew` | A second run finds only duplicates. |
+| | `TestRunForceReplaces` | `Force` re-ingests everything. |
+| | `TestRunWriteModeIsPassedThrough` | The write mode reaches `Save`. |
+| | `TestRunStopsOnFatalStoreError` | A database error stops the run. |
+| | `TestRunMissingDirectory` | A missing directory is an error. |
+| | `TestRunCancelFinishesReplayInHand` | Cancelling mid-parse still saves that replay and nothing after it. |
+| | `TestIngestBytes` | The upload path for new, duplicate, bad, 2v2, and oversized input. |
+| | `TestSummaryRate` | Replays/sec excludes duplicates. |
+| `integration_test.go` | `TestIngestTwiceSameCounts` | With a real database: a second ingest adds no rows. |
+| | `TestWriteModesStoreIdenticalRows` | `rows` and `copy` store identical data. |
+| | `TestIngestSampleReplaysTwice` | The real parser over the local sample replays. |
+| | `sampleReplayDir`, `hasSampleReplays`, `replayDirOrSkip`, `loadAll` | Helpers for finding sample replays and reading back what was stored. |
+
+---
+
+## `internal/api`
+
+Only `doc.go` for now. The HTTP handlers for `bwa serve` arrive in M6.
+
+## `migrations/`
+
+| File | What it is |
+|---|---|
+| `migrations.go` | `FS`, an `embed.FS` holding every `.sql` file, so the binary carries its schema. |
+| `0001_init.sql` | The four tables: `replays`, `players`, `build_events`, `apm_minutes`, with their indexes. |
+
+---
+
+## Other files
+
+| File | What it is |
+|---|---|
+| `Makefile` | `build`, `test`, `vet`, `lint`, `db-up`, `db-down`, `migrate`, `bench` (M4), `clean`. `RACE=` turns off the race detector on machines without a C compiler. |
+| `docker-compose.yml` | Postgres 16 for local development. |
+| `.github/workflows/ci.yml` | CI on every push: build, vet, golangci-lint, and `go test -race` against a Postgres service. |
+| `go.mod`, `go.sum` | Module definition and dependency checksums. |
+| `.gitattributes` | LF line endings; `.rep` files treated as binary. |
+| `PLAN.md` | The spec. |
+| `docs/` | `progress.md` (status), `architecture.md` (design and data findings), `decisions.md` (why), `goals.md` (what the project must prove), `benchmarks.md` (results, from M4), and this file. |
+| `testdata/` | Local sample replays and golden files. Never committed. |

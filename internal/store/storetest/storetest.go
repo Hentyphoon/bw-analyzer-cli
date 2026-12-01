@@ -77,6 +77,7 @@ func RequireDB(t testing.TB) {
 	lookupEnv(t)
 }
 
+// lookupEnv returns TEST_DATABASE_URL, skipping the test when it is unset.
 func lookupEnv(t testing.TB) string {
 	t.Helper()
 	v := strings.TrimSpace(os.Getenv(EnvVar))

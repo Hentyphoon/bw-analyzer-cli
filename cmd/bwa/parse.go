@@ -37,6 +37,8 @@ type parseOutput struct {
 	BuildOrderMinutes int `json:"build_order_minutes"`
 }
 
+// playerOutput is one player in the --json output: the parsed player, their
+// command counts, and the analysis for the two competitors of a 1v1.
 type playerOutput struct {
 	replay.Player
 	Actions          int `json:"actions"`
@@ -46,6 +48,8 @@ type playerOutput struct {
 	Analysis *playerAnalysis `json:"analysis,omitempty"`
 }
 
+// playerAnalysis is one competitor's metrics and build order in the --json
+// output.
 type playerAnalysis struct {
 	OpponentRace replay.Race      `json:"opponent_race"`
 	APM          float64          `json:"apm"`
@@ -55,11 +59,14 @@ type playerAnalysis struct {
 	BuildOrder   []stepOutput     `json:"build_order"`
 }
 
+// stepOutput is one build order step plus its game time as m:ss.
 type stepOutput struct {
 	Time string `json:"time"` // m:ss, for reading the golden files
 	analyze.BuildStep
 }
 
+// runParse implements bwa parse: it reads one replay file, parses and
+// analyzes it, and prints the result as text or JSON.
 func runParse(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("parse", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -108,6 +115,8 @@ func runParse(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+// summarize builds the output for one parsed replay. Build orders are cut
+// at the given game minute, or kept whole when minutes is 0.
 func summarize(r *replay.Replay, minutes int) parseOutput {
 	out := parseOutput{
 		File:              r.FileName,
@@ -167,6 +176,7 @@ func summarize(r *replay.Replay, minutes int) parseOutput {
 	return out
 }
 
+// printText writes the human-readable form of bwa parse.
 func printText(w io.Writer, out parseOutput) {
 	printf(w, "File:      %s\n", out.File)
 	printf(w, "Map:       %s\n", out.Map)

@@ -19,6 +19,8 @@ import (
 // when it is absent (as in CI).
 const sampleFile = "../../testdata/replays/screp_shieldbattery_zvt.rep"
 
+// readSample returns the screp sample replay's bytes, skipping the test when
+// the file is absent.
 func readSample(t *testing.T) []byte {
 	t.Helper()
 	data, err := os.ReadFile(sampleFile)
@@ -31,6 +33,8 @@ func readSample(t *testing.T) []byte {
 	return data
 }
 
+// TestParseInvalidInput checks that empty, garbage, and truncated input
+// returns an error wrapping ErrInvalid.
 func TestParseInvalidInput(t *testing.T) {
 	// truncate cuts the sample replay; it skips the case when the sample is
 	// absent, while the other cases still run.
@@ -179,6 +183,8 @@ func TestParseSample(t *testing.T) {
 	}
 }
 
+// TestRaceFromBuilds checks that the race comes from the player's own first
+// structure order, skipping units and other players' builds.
 func TestRaceFromBuilds(t *testing.T) {
 	build := func(pid byte, unitID uint16) repcmd.Cmd {
 		return &repcmd.BuildCmd{Base: &repcmd.Base{PlayerID: pid, Type: repcmd.TypeBuild}, Unit: repcmd.UnitByID(unitID)}
@@ -231,6 +237,9 @@ func TestRandomRaceRecordedAsPlayed(t *testing.T) {
 	}
 }
 
+// TestMarkNonBuildersAsObservers checks that idle humans become observers,
+// computers never do, and nothing changes if fewer than two players
+// would remain.
 func TestMarkNonBuildersAsObservers(t *testing.T) {
 	human := func(id byte, team int) replay.Player {
 		return replay.Player{ID: id, Race: replay.Terran, Team: team, Human: true, Result: replay.Win}

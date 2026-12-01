@@ -113,13 +113,17 @@ func TestIngestSampleReplaysTwice(t *testing.T) {
 	}
 }
 
+// sampleReplayDir holds the local sample replays, which are not committed.
 const sampleReplayDir = "../../testdata/replays"
 
+// hasSampleReplays reports whether sampleReplayDir has any .rep file.
 func hasSampleReplays() bool {
 	files, _ := filepath.Glob(filepath.Join(sampleReplayDir, "*.rep"))
 	return len(files) > 0
 }
 
+// replayDirOrSkip returns sampleReplayDir, skipping the test when it has no
+// replays.
 func replayDirOrSkip(t *testing.T) string {
 	t.Helper()
 	if !hasSampleReplays() {

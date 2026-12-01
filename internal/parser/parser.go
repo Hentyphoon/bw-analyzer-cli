@@ -73,6 +73,8 @@ func (Screp) Parse(data []byte) (r *replay.Replay, err error) {
 	return convert(sr), nil
 }
 
+// convert maps screp's replay onto the domain model: header fields, players,
+// every player command as an Action, and production commands.
 func convert(sr *rep.Replay) *replay.Replay {
 	h := sr.Header
 	r := &replay.Replay{
@@ -176,6 +178,7 @@ func production(cmd repcmd.Cmd) (replay.ProductionCmd, bool) {
 	return replay.ProductionCmd{}, false
 }
 
+// unitName returns the unit's name, or "" when the library gave none.
 func unitName(u *repcmd.Unit) string {
 	if u == nil {
 		return ""
@@ -183,6 +186,8 @@ func unitName(u *repcmd.Unit) string {
 	return u.Name
 }
 
+// race converts screp's race to a replay.Race. Anything other than T, P, or
+// Z becomes RaceUnknown.
 func race(r *repcore.Race) replay.Race {
 	if r == nil {
 		return replay.RaceUnknown

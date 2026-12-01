@@ -5,7 +5,7 @@ Read this first each session. Update it whenever a step finishes.
 ## Current state
 
 - **Current milestone:** M3 Store and ingest, awaiting owner review
-- **Last updated:** 2026-10-13
+- **Last updated:** 2026-12-01 (doc comments on every remaining declaration, and `docs/code-guide.md`; no code changes)
 - **Next step:** owner reviews M3, and a push so CI runs the race detector over the new concurrent code (no C compiler locally). After that, M4 (benchmarks), which needs the large corpus. Don't start M4 unprompted.
 
 ## Owner prerequisites

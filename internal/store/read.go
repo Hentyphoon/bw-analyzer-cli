@@ -97,6 +97,7 @@ func (s *Store) LoadReplay(ctx context.Context, id int64) (Record, error) {
 	return rec, nil
 }
 
+// loadBuildOrder reads one player's build events in sequence order.
 func loadBuildOrder(ctx context.Context, s *Store, playerID int64) ([]BuildEvent, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT frame, kind, name FROM build_events WHERE player_id = $1 ORDER BY seq", playerID)
@@ -116,6 +117,7 @@ func loadBuildOrder(ctx context.Context, s *Store, playerID int64) ([]BuildEvent
 	return events, nil
 }
 
+// loadMinutes reads one player's APM curve in minute order.
 func loadMinutes(ctx context.Context, s *Store, playerID int64) ([]Minute, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT minute, actions, effective_actions FROM apm_minutes WHERE player_id = $1 ORDER BY minute", playerID)
@@ -135,6 +137,7 @@ func loadMinutes(ctx context.Context, s *Store, playerID int64) ([]Minute, error
 	return minutes, nil
 }
 
+// deref returns *s, or "" for a NULL column.
 func deref(s *string) string {
 	if s == nil {
 		return ""

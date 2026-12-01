@@ -31,6 +31,8 @@ type fakeParser struct {
 	block   chan struct{} // closed to release "block" files
 }
 
+// Parse implements parser.Parser, choosing the outcome from the data's
+// first bytes as listed on fakeParser.
 func (f *fakeParser) Parse(data []byte) (*replay.Replay, error) {
 	switch {
 	case bytes.HasPrefix(data, []byte("ok")):
@@ -85,6 +87,7 @@ type fakeStore struct {
 	saveErr error // returned by every Save when set
 }
 
+// saveCall records the arguments of one Save call, for tests to inspect.
 type saveCall struct {
 	rec       store.Record
 	mode      store.WriteMode
@@ -92,10 +95,12 @@ type saveCall struct {
 	cancelled bool // ctx was already cancelled when Save ran
 }
 
+// newFakeStore returns an empty fakeStore.
 func newFakeStore() *fakeStore {
 	return &fakeStore{byHash: map[string]store.Record{}, ids: map[string]int64{}}
 }
 
+// IDByHash implements Store.
 func (s *fakeStore) IDByHash(_ context.Context, hash string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -105,6 +110,8 @@ func (s *fakeStore) IDByHash(_ context.Context, hash string) (int64, error) {
 	return 0, store.ErrNotFound
 }
 
+// Save implements Store. It returns saveErr when set, and ErrDuplicate for
+// a stored hash unless replace is set.
 func (s *fakeStore) Save(ctx context.Context, rec store.Record, mode store.WriteMode, replace bool) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,6 +128,7 @@ func (s *fakeStore) Save(ctx context.Context, rec store.Record, mode store.Write
 	return s.nextID, nil
 }
 
+// records returns a copy of the stored records, keyed by hash.
 func (s *fakeStore) records() map[string]store.Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -131,6 +139,7 @@ func (s *fakeStore) records() map[string]store.Record {
 	return out
 }
 
+// saveCalls returns a copy of every Save call so far.
 func (s *fakeStore) saveCalls() []saveCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,6 +164,8 @@ func writeFiles(t *testing.T, dir string, files map[string][]byte) {
 	}
 }
 
+// quietLog returns a logger that discards everything, to keep test output
+// clean.
 func quietLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

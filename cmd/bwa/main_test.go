@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestRunDispatch checks that run routes each argument to the right
+// subcommand, help text, or error, with the right exit code.
 func TestRunDispatch(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -37,6 +39,7 @@ func TestRunDispatch(t *testing.T) {
 	}
 }
 
+// TestUsageListsEveryCommand checks that usage mentions every subcommand.
 func TestUsageListsEveryCommand(t *testing.T) {
 	var buf bytes.Buffer
 	usage(&buf)

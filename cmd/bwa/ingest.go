@@ -13,6 +13,8 @@ import (
 	"github.com/Hentyphoon/bw-analyzer-cli/internal/store"
 )
 
+// runIngest implements bwa ingest: it checks the flags, opens the database,
+// runs the pipeline over one directory, and prints the summary.
 func runIngest(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ingest", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -74,6 +76,8 @@ func runIngest(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+// printSummary prints the summary bwa ingest shows at the end of a run,
+// including after an interruption or a fatal error.
 func printSummary(w io.Writer, s pipeline.Summary, workers int, mode store.WriteMode) {
 	title := "Ingest summary"
 	if s.Interrupted {

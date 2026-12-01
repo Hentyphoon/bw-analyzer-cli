@@ -75,6 +75,8 @@ func (s *Store) Migrate(ctx context.Context) ([]string, error) {
 	return done, nil
 }
 
+// appliedVersions returns the migrations already recorded in
+// schema_migrations.
 func appliedVersions(ctx context.Context, tx pgx.Tx) (map[string]bool, error) {
 	rows, err := tx.Query(ctx, "SELECT version FROM schema_migrations")
 	if err != nil {

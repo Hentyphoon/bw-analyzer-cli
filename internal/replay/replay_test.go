@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// TestFrameConversions checks Seconds and String, including past an hour.
 func TestFrameConversions(t *testing.T) {
 	tests := []struct {
 		frame   Frame
@@ -31,6 +32,7 @@ func TestFrameConversions(t *testing.T) {
 	}
 }
 
+// TestFrameMinute checks which whole minute a frame falls in, at the edges.
 func TestFrameMinute(t *testing.T) {
 	tests := []struct {
 		frame Frame
@@ -52,6 +54,8 @@ func TestFrameMinute(t *testing.T) {
 	}
 }
 
+// TestFrameAt checks that FrameAt rounds up to the first frame at or after a
+// duration.
 func TestFrameAt(t *testing.T) {
 	tests := []struct {
 		d    time.Duration
@@ -72,6 +76,8 @@ func TestFrameAt(t *testing.T) {
 	}
 }
 
+// TestSkipReason checks each reason the 1v1 filter gives, and that a valid
+// 1v1 passes.
 func TestSkipReason(t *testing.T) {
 	human := func(id byte, race Race, team int) Player {
 		return Player{ID: id, Race: race, Team: team, Human: true}
@@ -111,6 +117,7 @@ func TestSkipReason(t *testing.T) {
 	}
 }
 
+// TestContentHash checks the hash against a known sha256 value.
 func TestContentHash(t *testing.T) {
 	// sha256 of the empty input.
 	const empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

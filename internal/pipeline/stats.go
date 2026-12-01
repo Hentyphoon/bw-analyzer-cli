@@ -44,6 +44,7 @@ func (s Summary) ReplaysPerSecond() float64 {
 	return float64(s.Ingested()) / s.Wall.Seconds()
 }
 
+// summary reads every counter into a Summary for a run that took wall.
 func (st *stats) summary(wall time.Duration) Summary {
 	return Summary{
 		Seen:       st.seen.Load(),

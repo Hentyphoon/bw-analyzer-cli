@@ -43,6 +43,8 @@ func okRecord(hash string) store.Record {
 	}
 }
 
+// TestMigrateIsIdempotent checks that the first Migrate applies 0001_init
+// and a second one applies nothing.
 func TestMigrateIsIdempotent(t *testing.T) {
 	s, _ := storetest.OpenURL(t, 0)
 	ctx := context.Background()
@@ -62,6 +64,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestSaveAndLoad saves ok, failed, and skipped records in both write modes
+// and checks that each reads back unchanged, with the expected row counts.
 func TestSaveAndLoad(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
@@ -110,6 +114,8 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
+// TestSaveDuplicateAndReplace checks ErrDuplicate on a second Save, and that
+// replace stores a new row and cascades the old rows away.
 func TestSaveDuplicateAndReplace(t *testing.T) {
 	ctx := context.Background()
 	s := storetest.Open(t, 0)
@@ -151,6 +157,8 @@ func TestSaveDuplicateAndReplace(t *testing.T) {
 	}
 }
 
+// TestParseWriteMode checks the accepted --write-mode values and the error
+// for anything else.
 func TestParseWriteMode(t *testing.T) {
 	tests := []struct {
 		in      string

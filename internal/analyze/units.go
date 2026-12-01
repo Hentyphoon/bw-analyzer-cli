@@ -106,6 +106,7 @@ var allowed = map[replay.Race]map[string]StepKind{
 // workerNames are the worker units, which the worker estimate counts.
 var workerNames = map[string]bool{"SCV": true, "Probe": true, "Drone": true}
 
+// kinds builds one race's allowlist from its three name lists.
 func kinds(structures, units, research []string) map[string]StepKind {
 	m := make(map[string]StepKind, len(structures)+len(units)+len(research))
 	for _, n := range structures {

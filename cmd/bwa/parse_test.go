@@ -14,6 +14,7 @@ import (
 	"github.com/Hentyphoon/bw-analyzer-cli/internal/replay"
 )
 
+// update makes TestParseGolden rewrite the golden files instead of comparing.
 var update = flag.Bool("update", false, "rewrite testdata/golden from current output")
 
 const (
@@ -25,6 +26,7 @@ const (
 	sample = replayDir + "/screp_shieldbattery_zvt.rep"
 )
 
+// requireSample skips the test when the screp sample replay is absent.
 func requireSample(t *testing.T) {
 	t.Helper()
 	if _, err := os.Stat(sample); errors.Is(err, os.ErrNotExist) {
@@ -70,6 +72,8 @@ func TestParseGolden(t *testing.T) {
 	}
 }
 
+// TestParseBuildOrderMinutes checks that --minutes 5 cuts build orders at
+// five minutes and --minutes 0 keeps the whole game.
 func TestParseBuildOrderMinutes(t *testing.T) {
 	requireSample(t)
 	steps := func(minutes string) []stepOutput {
@@ -113,6 +117,8 @@ type cliCase struct {
 	wantStderr string
 }
 
+// runCLICases runs each case through run and checks the exit code and that
+// stdout and stderr contain the wanted text.
 func runCLICases(t *testing.T, tests []cliCase) {
 	t.Helper()
 	for _, tt := range tests {

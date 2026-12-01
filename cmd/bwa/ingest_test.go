@@ -11,6 +11,8 @@ import (
 	"github.com/Hentyphoon/bw-analyzer-cli/internal/store/storetest"
 )
 
+// TestIngestAndMigrateUsage checks that bad flags and a missing DATABASE_URL
+// give a usage error before any database work.
 func TestIngestAndMigrateUsage(t *testing.T) {
 	t.Setenv(databaseURLEnv, "")
 	runCLICases(t, []cliCase{

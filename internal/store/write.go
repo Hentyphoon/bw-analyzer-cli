@@ -62,6 +62,8 @@ func (s *Store) Save(ctx context.Context, rec Record, mode WriteMode, replace bo
 	return replayID, nil
 }
 
+// insertReplay inserts the replays row and returns its ID, or ErrDuplicate
+// when the hash is already stored.
 func insertReplay(ctx context.Context, tx pgx.Tx, rec Record) (int64, error) {
 	// Columns describing the game stay NULL for a file that never parsed.
 	var mapName, version, gameType, matchup, reason, playedAt, frames any
@@ -97,6 +99,7 @@ func insertReplay(ctx context.Context, tx pgx.Tx, rec Record) (int64, error) {
 	return id, nil
 }
 
+// insertPlayer inserts one players row and returns its ID.
 func insertPlayer(ctx context.Context, tx pgx.Tx, replayID int64, p Player) (int64, error) {
 	var id int64
 	err := tx.QueryRow(ctx, `

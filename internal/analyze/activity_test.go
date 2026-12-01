@@ -13,10 +13,13 @@ func at(min, sec int) replay.Frame {
 	return replay.FrameAt(time.Duration(min)*time.Minute + time.Duration(sec)*time.Second)
 }
 
+// act returns one action by player pid at frame f.
 func act(f replay.Frame, pid byte, effective bool) replay.Action {
 	return replay.Action{Frame: f, PlayerID: pid, Effective: effective}
 }
 
+// TestPlayerActivity checks action counts, APM, EAPM, redundancy, and the
+// per-minute curve on hand-built games.
 func TestPlayerActivity(t *testing.T) {
 	tests := []struct {
 		name        string

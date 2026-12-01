@@ -169,6 +169,8 @@ func (in *Ingester) build(rec *store.Record, data []byte, st *stats) {
 	}
 }
 
+// toStorePlayer converts one player's analysis into the shape the store
+// writes.
 func toStorePlayer(pr analyze.PlayerReport) store.Player {
 	p := store.Player{
 		InGameID:     pr.Player.ID,
@@ -212,6 +214,8 @@ func (in *Ingester) lookup(ctx context.Context, hash string) (int64, error) {
 	return id, nil
 }
 
+// save writes one record on the bounded context from dbContext. It returns
+// store.ErrDuplicate unwrapped, so the caller can treat it as a duplicate.
 func (in *Ingester) save(ctx context.Context, rec store.Record) (int64, error) {
 	dbCtx, cancel := in.dbContext(ctx)
 	defer cancel()
@@ -249,6 +253,7 @@ func walk(ctx context.Context, log *slog.Logger, dir string, paths chan<- string
 	})
 }
 
+// isReplay reports whether path ends in .rep, in any letter case.
 func isReplay(path string) bool {
 	return strings.EqualFold(filepath.Ext(path), ".rep")
 }

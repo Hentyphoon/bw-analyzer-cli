@@ -26,6 +26,7 @@ type command struct {
 	run     func(args []string, stdout, stderr io.Writer) int
 }
 
+// commands lists every subcommand, in the order usage prints them.
 var commands = []command{
 	{"parse", "print one replay's summary and build orders", runParse},
 	{"ingest", "concurrently ingest a directory of replays into Postgres", runIngest},
@@ -34,10 +35,13 @@ var commands = []command{
 	{"migrate", "apply database migrations", runMigrate},
 }
 
+// main hands the real arguments and output streams to run, so tests can
+// call run with their own.
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// run sends args[0] to its subcommand and returns the exit code.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -58,6 +62,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitUsage
 }
 
+// usage prints the list of subcommands to w.
 func usage(w io.Writer) {
 	printf(w, "Usage: bwa <command> [flags]\n\nCommands:\n")
 	for _, c := range commands {
