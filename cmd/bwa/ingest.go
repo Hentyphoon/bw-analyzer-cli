@@ -22,8 +22,11 @@ func runIngest(args []string, stdout, stderr io.Writer) int {
 	writeMode := fs.String("write-mode", string(store.WriteCopy), "how event rows are written: copy or rows (the unoptimized baseline)")
 	timeout := fs.Duration("timeout", 30*time.Second, "time limit for one replay's database work")
 	force := fs.Bool("force", false, "re-ingest replays whose hash is already stored")
+	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile of the run to this file")
+	memProfile := fs.String("memprofile", "", "write a heap profile, taken at the end of the run, to this file")
 	fs.Usage = func() {
-		printf(stderr, "Usage: bwa ingest <dir> [--workers N] [--write-mode copy|rows] [--timeout 30s] [--force]\n\n"+
+		printf(stderr, "Usage: bwa ingest <dir> [--workers N] [--write-mode copy|rows] [--timeout 30s] [--force]\n"+
+			"                  [--cpuprofile file] [--memprofile file]\n\n"+
 			"Ingests every .rep file under dir into the database in %s.\n\nFlags:\n", databaseURLEnv)
 		fs.PrintDefaults()
 	}
@@ -67,10 +70,20 @@ func runIngest(args []string, stdout, stderr io.Writer) int {
 		Timeout:   *timeout,
 		Force:     *force,
 	})
+	stopProfiles, err := startProfiles(*cpuProfile, *memProfile)
+	if err != nil {
+		printf(stderr, "bwa ingest: %v\n", err)
+		return exitFatal
+	}
 	sum, err := in.Run(ctx, dirs[0])
+	profErr := stopProfiles()
 	printSummary(stdout, sum, in.Workers(), mode)
 	if err != nil {
 		printf(stderr, "bwa ingest: %v\n", err)
+		return exitFatal
+	}
+	if profErr != nil {
+		printf(stderr, "bwa ingest: %v\n", profErr)
 		return exitFatal
 	}
 	return exitOK
